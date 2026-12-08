@@ -54,10 +54,32 @@ Var ADDINS
 Function .onInit
   SetShellVarContext all
   StrCpy $ADDINS "$APPDATA\Autodesk\Revit\Addins\${REVIT}"
-  ${IfNot} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\${REVIT}\*.*"
-    MessageBox MB_YESNO|MB_ICONQUESTION "A pasta de suplementos do Revit ${REVIT} não foi encontrada.$\r$\n($ADDINS)$\r$\n$\r$\nO Revit ${REVIT} está instalado? Deseja instalar mesmo assim?" IDYES +2
+  ; Revit 2027 instalado? (a pasta de suplementos só existe depois que algum suplemento é instalado ou o Revit é aberto)
+  ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit ${REVIT}\Revit.exe"
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$ADDINS\*.*"
+    Return
+  ${EndIf}
+  ; procura outras versões para orientar o usuário
+  StrCpy $0 ""
+  ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit 2024\Revit.exe"
+    StrCpy $0 "$0 2024"
+  ${EndIf}
+  ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit 2025\Revit.exe"
+    StrCpy $0 "$0 2025"
+  ${EndIf}
+  ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit 2026\Revit.exe"
+    StrCpy $0 "$0 2026"
+  ${EndIf}
+  ${If} $0 != ""
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "O Revit ${REVIT} não foi encontrado neste computador.$\r$\nVersões encontradas:$0$\r$\n$\r$\nEsta versão do Roofix funciona somente no Revit ${REVIT} e não vai carregar nas outras.$\r$\n$\r$\nInstalar mesmo assim?" IDYES done
+    Abort
+  ${Else}
+    MessageBox MB_YESNO|MB_ICONQUESTION "O Revit ${REVIT} não foi encontrado na pasta padrão (Arquivos de Programas\Autodesk).$\r$\n$\r$\nSe ele está instalado em outro local, clique em Sim: a pasta de suplementos será criada.$\r$\n$ADDINS" IDYES done
     Abort
   ${EndIf}
+  done:
 FunctionEnd
 
 Section "Roofix" SecMain
