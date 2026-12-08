@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roofix.Core</RootNamespace>
+    <AssemblyName>Roofix.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data\*.json" />
+    <InternalsVisibleTo Include="Roofix.Core.Tests" />
+  </ItemGroup>
+</Project>

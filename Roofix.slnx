@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Roofix.Core/Roofix.Core.csproj" />
+    <Project Path="src/Roofix.Revit/Roofix.Revit.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Roofix.Core.Tests/Roofix.Core.Tests.csproj" />
+  </Folder>
+</Solution>
