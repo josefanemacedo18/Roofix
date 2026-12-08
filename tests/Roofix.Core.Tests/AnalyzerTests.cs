@@ -82,3 +82,22 @@ public class AnalyzerTests
         Assert.True(double.IsNaN(m.SurfaceZ(-1, -1)));
     }
 }
+
+public class ResultStoreTests
+{
+    [Fact]
+    public void Roundtrip_keeps_quantities()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var r = Roofix.Core.Structure.FramingGenerator.Generate(m, new Roofix.Core.Settings.FramingSettings(), Roofix.Core.Catalog.CatalogDefaults.Create());
+        var json = Roofix.Core.Generation.ResultStore.Serialize(r);
+        var b = Roofix.Core.Generation.ResultStore.Deserialize(json);
+        Assert.NotNull(b);
+        Assert.Equal(r.Elements.Count, b.Elements.Count);
+        Assert.Equal(r.Items.Count, b.Items.Count);
+        Assert.Equal(r.Elements[0].Start.X, b.Elements[0].Start.X, 9);
+        Assert.Equal(r.Elements.Sum(e => e.MassKg), b.Elements.Sum(e => e.MassKg), 6);
+        Assert.Equal(r.Summary.Count, b.Summary.Count);
+        Assert.Contains(b.Elements, e => double.IsNaN(e.Utilization) || e.Utilization >= 0);
+    }
+}

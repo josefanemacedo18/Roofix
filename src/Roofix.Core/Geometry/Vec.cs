@@ -15,6 +15,7 @@ public static class Tol
 public readonly struct Vec2 : IEquatable<Vec2>
 {
     public readonly double X, Y;
+    [System.Text.Json.Serialization.JsonConstructor]
     public Vec2(double x, double y) { X = x; Y = y; }
     public static readonly Vec2 Zero = new(0, 0);
     public static Vec2 operator +(Vec2 a, Vec2 b) => new(a.X + b.X, a.Y + b.Y);
@@ -40,6 +41,7 @@ public readonly struct Vec2 : IEquatable<Vec2>
 public readonly struct Vec3 : IEquatable<Vec3>
 {
     public readonly double X, Y, Z;
+    [System.Text.Json.Serialization.JsonConstructor]
     public Vec3(double x, double y, double z) { X = x; Y = y; Z = z; }
     public static readonly Vec3 Zero = new(0, 0, 0);
     public static readonly Vec3 UnitX = new(1, 0, 0);

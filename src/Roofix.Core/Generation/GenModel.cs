@@ -127,8 +127,8 @@ public sealed class GenElement
     public List<QuantityItem> Items { get; set; } = new();
     public Dictionary<string, string> Data { get; set; } = new();
 
-    public double AxisLength => Start.DistanceTo(End);
-    public Vec3 Direction => (End - Start).Normalize();
+    [System.Text.Json.Serialization.JsonIgnore] public double AxisLength => Start.DistanceTo(End);
+    [System.Text.Json.Serialization.JsonIgnore] public Vec3 Direction => (End - Start).Normalize();
 
     /// <summary>Hash FNV-1a estável entre sessões (string.GetHashCode é aleatório no .NET).</summary>
     public static string StableHash(string s)
@@ -229,7 +229,7 @@ public sealed class GenResult
         if (qty <= 1e-9) return;
         Items.Add(new QuantityItem(cat, item, unit, qty, priceKey, laborKey));
     }
-    public bool HasErrors => Issues.Any(i => i.Level == IssueLevel.Erro);
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasErrors => Issues.Any(i => i.Level == IssueLevel.Erro);
 
     public void Merge(GenResult o)
     {
