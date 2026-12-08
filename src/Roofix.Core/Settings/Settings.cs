@@ -554,6 +554,10 @@ public sealed class GeneralSettings : ToolSettings
     public double HoistLiftKg { get; set; } = 300;
     [Field("Perda de corte", "Quantitativos", "Folga de serra por corte.", Unit = "m", Min = 0, Max = 0.05, Order = 30)]
     public double Kerf { get; set; } = 0.005;
+    [Field("Custo da hora de mão de obra", "Quantitativos", "Valor médio por hora (com encargos).", Unit = "R$/h", Min = 0, Max = 1000, Order = 31)]
+    public double LaborCostPerHour { get; set; } = 45;
+    [Field("BDI", "Quantitativos", "Benefícios e despesas indiretas sobre o custo direto.", Unit = "%", Min = 0, Max = 100, Order = 32)]
+    public double BdiPct { get; set; } = 0;
     [Field("Tipo de obra", "Validação", "Define o checklist usado antes de liberar.", Order = 40)]
     public string WorkType { get; set; } = "Residencial";
 }

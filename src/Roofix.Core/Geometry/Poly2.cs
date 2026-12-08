@@ -360,4 +360,13 @@ public static class Poly2
         }
         return best;
     }
+
+    /// <summary>Como OrientedBox, mas com o eixo sempre no lado maior (Length &gt;= Width).</summary>
+    public static (Vec2 Origin, Vec2 Axis, double Length, double Width) OrientedBoxLong(IReadOnlyList<Vec2> poly)
+    {
+        var (o, ax, l, w) = OrientedBox(poly);
+        if (w <= l) return (o, ax, l, w);
+        // novo eixo = perpendicular; novo perp = -ax  → origem desloca para o outro extremo do eixo antigo
+        return (o + ax * l, ax.Perp, w, l);
+    }
 }
