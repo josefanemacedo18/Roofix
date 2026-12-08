@@ -225,9 +225,10 @@ public static class RoofixEngine
             progress?.Report((step * 100 / Math.Max(1, ids.Count), Tools.Get(id)?.Label ?? id));
             step++;
             var ctx = prev.Where(p => !string.Equals(p.Tool, id, StringComparison.OrdinalIgnoreCase)).Concat(res).ToList();
+            // aberturas existentes valem para todas as ferramentas (estrutura, telhamento, calhas, FV…)
+            ApplyOpenings(m, ctx.SelectMany(x => x.PlaneOpenings));
             if (id == Tools.Estrutura)
             {
-                ApplyOpenings(m, ctx.SelectMany(x => x.PlaneOpenings));
                 t.Framing.ExtraLoadByPlane = ctx.SelectMany(x => x.ExtraLoads).GroupBy(k => k.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
             }
             var framing = ctx.LastOrDefault(x => x.Tool == Tools.Estrutura);

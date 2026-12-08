@@ -176,7 +176,11 @@ public static class RoofReader
             if (b.Location is not LocationCurve lc || lc.Curve is not Line line) continue;
             var wb = b.get_BoundingBox(null);
             if (wb == null) continue;
-            res.Add(new Support { A = Conv.V2(line.GetEndPoint(0)), B = Conv.V2(line.GetEndPoint(1)), TopZ = Conv.ToM(wb.Max.Z), Width = Conv.ToM(wb.Max.X - wb.Min.X), Kind = "Viga", SourceId = b.UniqueId });
+            // largura: extensão da caixa envolvente perpendicular ao eixo (vigas alinhadas); senão um valor típico
+            var d = line.Direction;
+            double width = Math.Abs(d.X) > 0.97 ? wb.Max.Y - wb.Min.Y : Math.Abs(d.Y) > 0.97 ? wb.Max.X - wb.Min.X : Conv.ToFt(0.15);
+            width = Math.Clamp(Conv.ToM(width), 0.05, 1.0);
+            res.Add(new Support { A = Conv.V2(line.GetEndPoint(0)), B = Conv.V2(line.GetEndPoint(1)), TopZ = Conv.ToM(wb.Max.Z), Width = width, Kind = "Viga", SourceId = b.UniqueId });
         }
         return res;
     }

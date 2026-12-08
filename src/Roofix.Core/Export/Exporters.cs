@@ -83,14 +83,17 @@ public static class Exporters
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
     }
 
-    public static void CsvAll(IEnumerable<Sheet> sheets, string basePath)
+    public static List<string> CsvAll(IEnumerable<Sheet> sheets, string basePath)
     {
         var dir = Path.GetDirectoryName(basePath) ?? ".";
         var name = Path.GetFileNameWithoutExtension(basePath);
-        foreach (var s in sheets) Csv(s, Path.Combine(dir, $"{name} - {Safe(s.Name)}.csv"));
+        var files = new List<string>();
+        foreach (var s in sheets) { var f = Path.Combine(dir, $"{name} - {Safe(s.Name)}.csv"); Csv(s, f); files.Add(f); }
+        return files;
     }
 
-    static string Safe(string n) => string.Concat(n.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+    static readonly char[] Invalid = Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).Distinct().ToArray();
+    static string Safe(string n) => string.Concat(n.Select(c => Invalid.Contains(c) || char.IsControl(c) ? '_' : c));
 
     // ------------------------------------------------------------------ XLSX (OpenXML mínimo, sem dependências)
     public static void Xlsx(IReadOnlyList<Sheet> sheets, string path)
@@ -370,17 +373,18 @@ public static class Exporters
     public static List<string> ExportAll(Takeoff t, IReadOnlyList<GenElement> elements, Catalog.Catalog cat, string title, string folder, bool dstv, string steelGrade)
     {
         Directory.CreateDirectory(folder);
-        var name = Safe(string.IsNullOrWhiteSpace(title) ? "Roofix" : title);
+        var name = Safe(string.IsNullOrWhiteSpace(title) ? "Roofix" : title.Trim());
+        if (name.Length > 80) name = name[..80].TrimEnd();
         var sheets = BuildSheets(t, title);
         var files = new List<string>();
         var x = Path.Combine(folder, name + ".xlsx"); Xlsx(sheets, x); files.Add(x);
         var p = Path.Combine(folder, name + ".pdf"); Pdf(sheets, title, p); files.Add(p);
-        var c = Path.Combine(folder, name + ".csv"); CsvAll(sheets, c); files.Add(Path.Combine(folder, name + " - *.csv"));
+        files.AddRange(CsvAll(sheets, Path.Combine(folder, name + ".csv")));
         var j = Path.Combine(folder, name + ".json"); Json(t, elements, j); files.Add(j);
         if (dstv)
         {
             var d = Path.Combine(folder, "DSTV");
-            if (Dstv(elements, cat, steelGrade, d) > 0) files.Add(d);
+            if (Dstv(elements, cat, steelGrade, d) > 0) files.AddRange(Directory.GetFiles(d, "*.nc1"));
         }
         return files;
     }

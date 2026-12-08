@@ -20,11 +20,22 @@ public static class Conv
 public sealed class WarningSwallower : IFailuresPreprocessor
 {
     public int Count { get; private set; }
+    /// <summary>Erros resolvidos excluindo o elemento problemático (ex.: abertura fora do telhado), em vez de desfazer toda a geração.</summary>
+    public static int Resolved { get; set; }
     public FailureProcessingResult PreprocessFailures(FailuresAccessor a)
     {
+        bool resolved = false;
         foreach (var f in a.GetFailureMessages())
-            if (f.GetSeverity() == FailureSeverity.Warning) { a.DeleteWarning(f); Count++; }
-        return FailureProcessingResult.Continue;
+        {
+            var sev = f.GetSeverity();
+            if (sev == FailureSeverity.Warning) { a.DeleteWarning(f); Count++; }
+            else if (sev == FailureSeverity.Error && f.HasResolutionOfType(FailureResolutionType.DeleteElements))
+            {
+                try { f.SetCurrentResolutionType(FailureResolutionType.DeleteElements); a.ResolveFailure(f); resolved = true; Resolved++; }
+                catch { }
+            }
+        }
+        return resolved ? FailureProcessingResult.ProceedWithCommit : FailureProcessingResult.Continue;
     }
 
     public static void Attach(Transaction t)

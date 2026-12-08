@@ -63,6 +63,7 @@ public static class Workflow
         public Element Roof;
         public RoofModel Model;
         public List<GenResult> Existing;
+        public List<PlaneOpening> BaseOpenings;
     }
 
     static CoverTemplate StartTemplate(ProjectData pd, IEnumerable<string> tools, string roofId)
@@ -99,7 +100,6 @@ public static class Workflow
         {
             input.Points = Picker.Points(uidoc, main.Prompt ?? "indique os pontos", single: main.Input == InputKind.Ponto);
             if (input.Points.Count == 0) return Result.Cancelled;
-            if (main.Id == Tools.CaixaDagua) input.BaseZ = input.Points[0].Z;
             if (main.Id == Tools.Passarela && input.Points.Count < 2) { TaskDialog.Show("Roofix", "Indique pelo menos dois pontos para a passarela."); return Result.Cancelled; }
         }
 
@@ -110,14 +110,13 @@ public static class Workflow
             if (m.Planes.Count == 0) { TaskDialog.Show("Roofix", $"'{r.Name}': nenhuma face superior plana foi encontrada."); continue; }
             var others = pd.Lots.Where(l => l.RoofId == r.UniqueId && !(toolIds.Contains(l.Tool) && (Tools.Get(l.Tool)?.SingleLot ?? true)))
                 .Select(l => ResultStore.Deserialize(l.ResultJson)).Where(x => x != null).ToList();
-            targets.Add(new Target { Roof = r, Model = m, Existing = others });
+            targets.Add(new Target { Roof = r, Model = m, Existing = others, BaseOpenings = m.Openings.ToList() });
         }
         if (targets.Count == 0) return Result.Cancelled;
 
         // apoios extras (tesouras existentes) para verificar caixa d'água/AC
-        foreach (var t in targets)
-            foreach (var fr in t.Existing.Where(x => x.Tool == Tools.Estrutura))
-                foreach (var e in fr.Elements.Where(e => e.Role == Role.BanzoInferior)) { input.SupportLines.Add(e.Start.XY); input.SupportLines.Add(e.End.XY); }
+        foreach (var t in targets) input.SupportLines.AddRange(SupportLines(t.Existing));
+        if (main.Id == Tools.CaixaDagua && input.Points.Count > 0) input.BaseZ = EquipmentBaseZ(targets[0].Model, targets[0].Existing, input.Points[0]);
 
         List<(Target T, List<GenResult> R)> last = null;
         PreviewData Compute(CoverTemplate tpl)
@@ -126,6 +125,8 @@ public static class Workflow
             last = new();
             foreach (var t in targets)
             {
+                t.Model.Openings = t.BaseOpenings.ToList(); // sem resíduo de prévias anteriores
+                if (needsPoints) RoofixEngine.ApplyOpenings(t.Model, t.Existing.SelectMany(x => x.PlaneOpenings));
                 var res = needsPoints
                     ? toolIds.Select(id => RoofixEngine.Run(id, t.Model, tpl, Session.Catalog, input, t.Existing.LastOrDefault(x => x.Tool == Tools.Estrutura))).ToList()
                     : RoofixEngine.RunSet(t.Model, tpl, Session.Catalog, toolIds, t.Existing);
@@ -175,6 +176,17 @@ public static class Workflow
                         Merge(report, rep);
                     }
                 }
+                // dependências: aberturas e cargas novas exigem refazer estrutura/telhamento já gerados
+                if (!toolIds.Contains(Tools.Estrutura))
+                    foreach (var (tg2, results) in last)
+                    {
+                        if (!results.Any(r => r.PlaneOpenings.Count > 0 || r.ExtraLoads.Count > 0)) continue;
+                        var deps = pd.Lots.Where(l => l.RoofId == tg2.Roof.UniqueId && (l.Tool == Tools.Estrutura || l.Tool == Tools.Cobertura || l.Tool == Tools.Drenagem)).ToList();
+                        if (deps.Count == 0) continue;
+                        var rr = Regenerate(doc, Ordered(deps), pd);
+                        Merge(report, rr);
+                        report.Messages.Add($"{tg2.Roof.Name}: estrutura/telhamento existentes refeitos para contornar as aberturas e considerar as novas cargas.");
+                    }
                 pd.TemplateJson = win.Cover.ToJson();
                 Storage.Save(doc, pd);
                 if (t.Commit() != TransactionStatus.Committed) { tg.RollBack(); TaskDialog.Show("Roofix", "O Revit não aceitou a geração. Nada foi alterado."); return Result.Failed; }
@@ -185,6 +197,40 @@ public static class Workflow
         Session.Usage.Save(Session.UsageFile);
         ShowReport(infos.Count == 1 ? main.Label : "Gerar tudo", report, last.SelectMany(x => x.R).ToList());
         return Result.Succeeded;
+    }
+
+    static IEnumerable<Vec2> SupportLines(IEnumerable<GenResult> existing)
+    {
+        foreach (var fr in existing.Where(x => x.Tool == Tools.Estrutura))
+            foreach (var e in fr.Elements.Where(e => e.Role == Role.BanzoInferior)) { yield return e.Start.XY; yield return e.End.XY; }
+    }
+
+    /// <summary>
+    /// Base de equipamento apoiado no forro/laje: se o ponto foi indicado sobre a própria face do telhado,
+    /// usa o banzo inferior da estrutura gerada (ou o nível do telhado); caso contrário, a cota do ponto (laje, forro).
+    /// </summary>
+    static double EquipmentBaseZ(RoofModel m, List<GenResult> existing, Vec3 p)
+    {
+        foreach (var pl in m.Planes)
+        {
+            if (!Poly2.Contains(pl.ProjectedOuter(), p.XY, 0.01)) continue;
+            if (Math.Abs(pl.ZAt(p.X, p.Y) - p.Z) < 0.08)
+            {
+                // topo do banzo inferior (apoio do equipamento sobre as tesouras)
+                var bc = existing.Where(x => x.Tool == Tools.Estrutura).SelectMany(x => x.Elements).Where(e => e.Role == Role.BanzoInferior).ToList();
+                if (bc.Count > 0) return bc.Max(e => Math.Max(e.Start.Z, e.End.Z) + (Session.Catalog.Profile(e.Profile)?.Depth ?? 0) / 2);
+                return m.LevelElevation;
+            }
+        }
+        return p.Z;
+    }
+
+    /// <summary>Ordem de dependência: aberturas/cargas antes da estrutura, estrutura antes do telhamento. Ignora lotes não regeneráveis.</summary>
+    public static IEnumerable<LotRecord> Ordered(IEnumerable<LotRecord> lots)
+    {
+        var order = new[] { Tools.Claraboia, Tools.Lanternim, Tools.Passagens, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
+            Tools.Estrutura, Tools.Cobertura, Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao };
+        return lots.Where(l => Tools.Get(l.Tool) != null).OrderBy(l => { var k = Array.IndexOf(order, l.Tool); return k < 0 ? 99 : k; }).ToList();
     }
 
     static IEnumerable<KeyValuePair<string, string>> TemplateFlatten(CoverTemplate t)
@@ -235,8 +281,9 @@ public static class Workflow
             GenResult r;
             if (info != null && info.Input != InputKind.Nenhuma)
             {
-                var input = new ToolInput { Points = lot.Points.Select(p => new Vec3(p[0], p[1], p[2])).ToList(), BaseZ = lot.BaseZ };
-                if (lot.Tool == Tools.Estrutura) RoofixEngine.ApplyOpenings(m, existing.SelectMany(x => x.PlaneOpenings));
+                var input = new ToolInput { Points = lot.Points.Where(p => p != null && p.Length >= 3).Select(p => new Vec3(p[0], p[1], p[2])).ToList(), BaseZ = lot.BaseZ };
+                if (input.Points.Count == 0) { rep.Messages.Add($"{lot.Label}: pontos não registrados; lote mantido."); continue; }
+                input.SupportLines.AddRange(SupportLines(existing));
                 r = RoofixEngine.Run(lot.Tool, m, t, Session.Catalog, input, existing.LastOrDefault(x => x.Tool == Tools.Estrutura));
             }
             else r = RoofixEngine.RunSet(m, t, Session.Catalog, new[] { lot.Tool }, existing).FirstOrDefault();

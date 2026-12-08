@@ -151,19 +151,39 @@ public sealed class CmdGerarTelhado : RoofixCommand
         var segs = new List<(Vec2 A, Vec2 B)>();
         Level wallLevel = null;
         double wallTop = double.NaN;
+        bool anyWall = false;
+        // centro aproximado do contorno (para saber o lado externo de paredes curvas)
+        var mids = sel.Select(e => (e.Location as LocationCurve)?.Curve ?? (e as CurveElement)?.GeometryCurve).Where(c => c != null).Select(c => c.Evaluate(0.5, true)).ToList();
+        var center = mids.Count == 0 ? XYZ.Zero : new XYZ(mids.Average(p => p.X), mids.Average(p => p.Y), 0);
         foreach (var e in sel)
         {
             Curve c = null;
             if (e is Wall w && w.Location is LocationCurve lc)
             {
+                anyWall = true;
                 c = lc.Curve;
-                wallLevel ??= doc.GetElement(w.LevelId) as Level;
+                var lv = doc.GetElement(w.LevelId) as Level;
+                if (wallLevel == null || (lv != null && lv.ProjectElevation < wallLevel.ProjectElevation)) wallLevel = lv ?? wallLevel;
                 var bb = w.get_BoundingBox(null);
                 if (bb != null) wallTop = double.IsNaN(wallTop) ? bb.Max.Z : Math.Max(wallTop, bb.Max.Z);
-                // linha do eixo → face externa
+                // linha de locação → face externa (meia espessura para fora)
                 var half = w.Width / 2;
-                var o = w.Orientation;
-                if (c != null) c = c.CreateTransformed(Transform.CreateTranslation(o * half));
+                if (c is Line)
+                {
+                    var o = w.Orientation; // lado externo segundo o Revit (respeita 'inverter')
+                    c = c.CreateTransformed(Transform.CreateTranslation(new XYZ(o.X, o.Y, 0) * half));
+                }
+                else
+                {
+                    try
+                    {
+                        var a = c.CreateOffset(half, XYZ.BasisZ);
+                        var b = c.CreateOffset(-half, XYZ.BasisZ);
+                        double da = a.Evaluate(0.5, true).DistanceTo(center), db = b.Evaluate(0.5, true).DistanceTo(center);
+                        c = da >= db ? a : b;
+                    }
+                    catch { }
+                }
             }
             else if (e is CurveElement ce) c = ce.GeometryCurve;
             if (c == null) continue;
@@ -182,15 +202,16 @@ public sealed class CmdGerarTelhado : RoofixCommand
         var tpl = Storage.Template(pd);
         var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
         if (levels.Count == 0) { TaskDialog.Show("Roofix", "O projeto não tem níveis."); return Result.Cancelled; }
-        var defLevel = wallLevel;
-        if (!double.IsNaN(wallTop)) defLevel = levels.Where(l => l.ProjectElevation <= wallTop + 0.01).LastOrDefault() ?? defLevel;
-        defLevel ??= uidoc.ActiveView.GenLevel ?? levels[0];
-        if (string.IsNullOrEmpty(tpl.RoofGen.Level) || levels.All(l => l.Name != tpl.RoofGen.Level)) tpl.RoofGen.Level = defLevel.Name;
-        if (!double.IsNaN(wallTop) && tpl.RoofGen.BaseOffset == 0)
+        var defLevel = uidoc.ActiveView.GenLevel ?? wallLevel ?? levels[0];
+        if (anyWall && !double.IsNaN(wallTop))
         {
-            var lv = levels.First(l => l.Name == tpl.RoofGen.Level);
-            tpl.RoofGen.BaseOffset = Math.Round(Conv.ToM(wallTop - lv.ProjectElevation), 3);
+            // nível mais alto abaixo do topo das paredes; base do telhado no topo das paredes
+            defLevel = levels.Where(l => l.ProjectElevation <= wallTop + 0.01).LastOrDefault() ?? wallLevel ?? defLevel;
+            tpl.RoofGen.Level = defLevel.Name;
+            tpl.RoofGen.BaseOffset = Math.Round(Conv.ToM(wallTop - defLevel.ProjectElevation), 3);
+            tpl.RoofGen.LinesAre = LinesMeaning.FaceExternaDaParede;
         }
+        else if (string.IsNullOrEmpty(tpl.RoofGen.Level) || levels.All(l => l.Name != tpl.RoofGen.Level)) tpl.RoofGen.Level = defLevel.Name;
         var types = new FilteredElementCollector(doc).OfClass(typeof(RoofType)).Cast<RoofType>().ToList();
         if (types.Count == 0) { TaskDialog.Show("Roofix", "O projeto não tem tipos de telhado. Carregue um modelo com telhados básicos."); return Result.Cancelled; }
         if (string.IsNullOrEmpty(tpl.RoofGen.RoofType) || types.All(t => t.Name != tpl.RoofGen.RoofType))
@@ -264,7 +285,7 @@ public sealed class CmdGerarTelhado : RoofixCommand
     static GenElement Shift(GenElement e, double dz)
     {
         if (!e.Data.TryGetValue("RelativoAoNivel", out var v) || v != "1") return e;
-        var c = ResultStore.Deserialize(ResultStore.Serialize(Wrap(e)))?.Elements.FirstOrDefault() ?? e;
+        var c = ResultStore.Clone(e);
         var d = new Vec3(0, 0, dz);
         if (c.Polygon != null) c.Polygon = c.Polygon.Select(p => p + d).ToList();
         if (c.PolygonHoles != null) c.PolygonHoles = c.PolygonHoles.Select(h => h.Select(p => p + d).ToList()).ToList();
@@ -273,7 +294,6 @@ public sealed class CmdGerarTelhado : RoofixCommand
         return c;
     }
 
-    static GenResult Wrap(GenElement e) { var r = new GenResult(); r.Add(e); return r; }
 }
 
 static class TakeoffJson
@@ -469,7 +489,7 @@ public sealed class CmdLotes : RoofixCommand
                     using var t = new Transaction(doc, "Roofix: regenerar");
                     WarningSwallower.Attach(t);
                     t.Start();
-                    rep = Workflow.Regenerate(doc, Ordered(lots), pd);
+                    rep = Workflow.Regenerate(doc, Workflow.Ordered(lots), pd);
                     Storage.Save(doc, pd);
                     if (t.Commit() != TransactionStatus.Committed) { tg.RollBack(); TaskDialog.Show("Roofix", "Não foi possível regenerar."); return Result.Failed; }
                     tg.Assimilate();
@@ -478,14 +498,6 @@ public sealed class CmdLotes : RoofixCommand
                 return Result.Succeeded;
             }
         }
-    }
-
-    /// <summary>Ordem de dependência: aberturas/cargas antes da estrutura, estrutura antes do telhamento.</summary>
-    public static IEnumerable<LotRecord> Ordered(IEnumerable<LotRecord> lots)
-    {
-        var order = new[] { Tools.Claraboia, Tools.Lanternim, Tools.Passagens, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
-            Tools.Estrutura, Tools.Cobertura, Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao };
-        return lots.Where(l => Tools.Get(l.Tool) != null).OrderBy(l => { var k = Array.IndexOf(order, l.Tool); return k < 0 ? 99 : k; });
     }
 }
 
@@ -511,7 +523,7 @@ public sealed class CmdRegenerar : RoofixCommand
             using var t = new Transaction(doc, "Roofix: regenerar");
             WarningSwallower.Attach(t);
             t.Start();
-            rep = Workflow.Regenerate(doc, CmdLotes.Ordered(lots), pd);
+            rep = Workflow.Regenerate(doc, Workflow.Ordered(lots), pd);
             Storage.Save(doc, pd);
             if (t.Commit() != TransactionStatus.Committed) { tg.RollBack(); return Result.Failed; }
             tg.Assimilate();
@@ -682,7 +694,7 @@ public sealed class CmdTravar : RoofixCommand
     sealed class RoofixFilter : ISelectionFilter
     {
         public bool AllowElement(Element e) => e is DirectShape && Storage.Read(e) != null;
-        public bool AllowReference(Reference r, XYZ p) => false;
+        public bool AllowReference(Reference r, XYZ p) => true;
     }
 }
 

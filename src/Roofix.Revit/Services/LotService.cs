@@ -77,7 +77,7 @@ public static class LotService
                     {
                         var geo = f.Build(g);
                         if (geo == null) { rep.Failed++; rep.Messages.Add($"Geometria inválida: {g.Name} ({g.Key})"); }
-                        else { ds.SetShape(geo); rep.Updated++; }
+                        else if (TrySetShape(ds, geo, rep, g)) rep.Updated++;
                     }
                     else rep.Kept++;
                     Storage.Write(ds, lot.Id, g.Key, hash, false);
@@ -92,7 +92,7 @@ public static class LotService
             ds = DirectShape.CreateElement(doc, catId);
             ds.ApplicationId = "Roofix";
             ds.ApplicationDataId = g.Key;
-            ds.SetShape(shape);
+            if (!TrySetShape(ds, shape, rep, g)) { try { doc.Delete(ds.Id); } catch { } continue; }
             try { ds.SetName(g.Name ?? g.Role ?? "Roofix"); } catch { }
             Storage.Write(ds, lot.Id, g.Key, hash, false);
             SharedParams.Fill(ds, g, label, lot.Tool);
@@ -126,6 +126,12 @@ public static class LotService
         lot.Warnings = r.Issues.Count(i => i.Level == IssueLevel.Atencao);
         lot.Updated = DateTime.Now;
         return rep;
+    }
+
+    static bool TrySetShape(DirectShape ds, IList<GeometryObject> geo, ApplyReport rep, GenElement g)
+    {
+        try { ds.SetShape(geo); return true; }
+        catch (Exception ex) { rep.Failed++; rep.Messages.Add($"Geometria recusada pelo Revit: {g.Name} ({g.Key}): {ex.Message}"); return false; }
     }
 
     /// <summary>Exclui o lote (elementos travados podem ser mantidos). Deve rodar dentro de uma transação.</summary>

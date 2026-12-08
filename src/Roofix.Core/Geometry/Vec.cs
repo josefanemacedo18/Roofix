@@ -157,6 +157,7 @@ public sealed class PlaneFrame
 public readonly struct Segment3
 {
     public readonly Vec3 A, B;
+    [System.Text.Json.Serialization.JsonConstructor]
     public Segment3(Vec3 a, Vec3 b) { A = a; B = b; }
     public double Length => A.DistanceTo(B);
     public Vec3 Direction => (B - A).Normalize();

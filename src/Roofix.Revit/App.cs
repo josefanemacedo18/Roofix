@@ -148,7 +148,7 @@ public sealed class App : IExternalApplication
             B<CmdLotes>("Lotes", "Regenerar, selecionar, isolar, travar ou excluir o que foi gerado.", "≣", gray),
             B<CmdRegenerar>("Regenerar", "Regenera os lotes do telhado selecionado (ou de todo o projeto) após alterações.", "↻", gray),
             B<CmdColorir>("Colorir utilização", "Colore as peças pela utilização estrutural na vista ativa.", "◐", gray));
-        p7.AddItem(B<CmdTravar>("Travar /\ndestravar", "Protege peças editadas manualmente contra a regeneração.", "🔒", gray));
+        p7.AddItem(B<CmdTravar>("Travar /\ndestravar", "Protege peças editadas manualmente contra a regeneração.", "⊡", gray));
 
         var p8 = app.CreateRibbonPanel(tab, "Configurar");
         p8.AddItem(B<CmdConfiguracoes>("Configu-\nrações", "Configurações do projeto e modelos de cobertura (salvar, aplicar, compartilhar).", "⚙", gray));
@@ -225,7 +225,7 @@ public sealed class App : IExternalApplication
             using var t = new Transaction(doc, "Roofix: atualização automática");
             WarningSwallower.Attach(t);
             t.Start();
-            var rep = Workflow.Regenerate(doc, CmdLotes.Ordered(lots), pd);
+            var rep = Workflow.Regenerate(doc, Workflow.Ordered(lots), pd);
             Storage.Save(doc, pd);
             t.Commit();
             Session.Log("Atualização automática: " + rep);
@@ -283,6 +283,16 @@ public sealed class InfoPane : Page, IDockablePaneProvider
         _body.Children.Add(Theme.Caption("Selecione uma peça gerada ou um telhado para ver informações aqui."));
     }
 
+    readonly Dictionary<string, (DateTime Updated, GenResult R)> _cache = new();
+    GenResult Cached(LotRecord lot)
+    {
+        if (_cache.TryGetValue(lot.Id, out var c) && c.Updated == lot.Updated) return c.R;
+        if (_cache.Count > 50) _cache.Clear();
+        var r = ResultStore.Deserialize(lot.ResultJson);
+        _cache[lot.Id] = (lot.Updated, r);
+        return r;
+    }
+
     public void Update(Document doc, ICollection<ElementId> ids)
     {
         _body.Children.Clear();
@@ -301,7 +311,7 @@ public sealed class InfoPane : Page, IDockablePaneProvider
         if (tag != null)
         {
             var lot = pd.Lots.FirstOrDefault(l => l.Id == tag.Lot);
-            var g = lot == null ? null : ResultStore.Deserialize(lot.ResultJson)?.Elements.FirstOrDefault(x => x.Key == tag.Key);
+            var g = lot == null ? null : Cached(lot)?.Elements.FirstOrDefault(x => x.Key == tag.Key);
             var kv = new List<KeyValuePair<string, string>>
             {
                 new("Lote", lot?.Label ?? "—"),

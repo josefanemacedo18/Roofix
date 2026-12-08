@@ -36,6 +36,17 @@ public static class ResultStore
         return c;
     }
 
+    static readonly JsonSerializerOptions Exact = new()
+    {
+        IncludeFields = true,
+        PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        Converters = { new JsonStringEnumConverter(), new Vec3Converter(false), new Vec2Converter(false) }
+    };
+
+    /// <summary>Cópia completa e exata de um elemento (inclui polígonos, cortes e perfis).</summary>
+    public static GenElement Clone(GenElement e) => JsonSerializer.Deserialize<GenElement>(JsonSerializer.Serialize(e, Exact), Exact);
+
     public static string Serialize(GenResult r) => JsonSerializer.Serialize(Light(r), Options);
 
     public static GenResult Deserialize(string json)
@@ -47,6 +58,10 @@ public static class ResultStore
 
 public sealed class Vec3Converter : JsonConverter<Geometry.Vec3>
 {
+    readonly int _digits;
+    public Vec3Converter() : this(true) { }
+    public Vec3Converter(bool round) => _digits = round ? 6 : -1;
+    double R(double v) => _digits < 0 ? v : Math.Round(v, _digits);
     public override Geometry.Vec3 Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
         var a = JsonSerializer.Deserialize<double[]>(ref r);
@@ -54,12 +69,16 @@ public sealed class Vec3Converter : JsonConverter<Geometry.Vec3>
     }
     public override void Write(Utf8JsonWriter w, Geometry.Vec3 v, JsonSerializerOptions o)
     {
-        w.WriteStartArray(); w.WriteNumberValue(Math.Round(v.X, 6)); w.WriteNumberValue(Math.Round(v.Y, 6)); w.WriteNumberValue(Math.Round(v.Z, 6)); w.WriteEndArray();
+        w.WriteStartArray(); w.WriteNumberValue(R(v.X)); w.WriteNumberValue(R(v.Y)); w.WriteNumberValue(R(v.Z)); w.WriteEndArray();
     }
 }
 
 public sealed class Vec2Converter : JsonConverter<Geometry.Vec2>
 {
+    readonly int _digits;
+    public Vec2Converter() : this(true) { }
+    public Vec2Converter(bool round) => _digits = round ? 6 : -1;
+    double R(double v) => _digits < 0 ? v : Math.Round(v, _digits);
     public override Geometry.Vec2 Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
         var a = JsonSerializer.Deserialize<double[]>(ref r);
@@ -67,6 +86,6 @@ public sealed class Vec2Converter : JsonConverter<Geometry.Vec2>
     }
     public override void Write(Utf8JsonWriter w, Geometry.Vec2 v, JsonSerializerOptions o)
     {
-        w.WriteStartArray(); w.WriteNumberValue(Math.Round(v.X, 6)); w.WriteNumberValue(Math.Round(v.Y, 6)); w.WriteEndArray();
+        w.WriteStartArray(); w.WriteNumberValue(R(v.X)); w.WriteNumberValue(R(v.Y)); w.WriteEndArray();
     }
 }

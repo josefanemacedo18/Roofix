@@ -120,24 +120,55 @@ public static class Storage
 
     public static ProjectData Load(Document doc)
     {
+        var ds = FindStorage(doc);
+        if (ds == null) return new ProjectData();
+        string json = null;
         try
         {
-            var ds = FindStorage(doc);
-            if (ds == null) return new ProjectData();
-            var json = ds.GetEntity(Schema.Lookup(ProjectSchemaId)).Get<string>("Data");
+            json = Unpack(ds.GetEntity(Schema.Lookup(ProjectSchemaId)).Get<string>("Data"));
             return string.IsNullOrWhiteSpace(json) ? new ProjectData() : JsonSerializer.Deserialize<ProjectData>(json, Opt) ?? new ProjectData();
         }
-        catch { return new ProjectData(); }
+        catch (Exception ex)
+        {
+            // nunca devolver vazio: um Save posterior apagaria todos os lotes
+            Services.Session.Log("Dados do projeto ilegíveis: " + ex);
+            throw new InvalidOperationException("Os dados do Roofix neste projeto não puderam ser lidos (versão incompatível ou arquivo danificado). Nada foi alterado. Detalhes em " + Services.Session.LogFile, ex);
+        }
     }
 
-    /// <summary>Grava os dados do projeto (deve ser chamado dentro de uma transação).</summary>
+    /// <summary>Grava os dados do projeto (deve ser chamado dentro de uma transação). Compactado: o campo de texto tem limite de tamanho.</summary>
     public static void Save(Document doc, ProjectData data)
     {
         var ds = FindStorage(doc) ?? DataStorage.Create(doc);
         try { ds.Name = "Roofix"; } catch { }
         var ent = new Entity(ProjectSchema());
-        ent.Set("Data", JsonSerializer.Serialize(data, Opt));
+        var packed = Pack(JsonSerializer.Serialize(data, Opt));
+        if (packed.Length > 15_000_000)
+            throw new InvalidOperationException("Os dados do Roofix excederam o limite de armazenamento do Revit. Exclua lotes antigos em Lotes.");
+        ent.Set("Data", packed);
         ds.SetEntity(ent);
+    }
+
+    const string GzPrefix = "gz:";
+
+    static string Pack(string json)
+    {
+        using var ms = new MemoryStream();
+        using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal, true))
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            gz.Write(bytes, 0, bytes.Length);
+        }
+        return GzPrefix + Convert.ToBase64String(ms.ToArray());
+    }
+
+    static string Unpack(string stored)
+    {
+        if (string.IsNullOrEmpty(stored) || !stored.StartsWith(GzPrefix, StringComparison.Ordinal)) return stored;
+        using var ms = new MemoryStream(Convert.FromBase64String(stored[GzPrefix.Length..]));
+        using var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Decompress);
+        using var sr = new StreamReader(gz, System.Text.Encoding.UTF8);
+        return sr.ReadToEnd();
     }
 
     public static CoverTemplate Template(ProjectData d) =>
