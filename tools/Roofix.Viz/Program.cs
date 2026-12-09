@@ -16,6 +16,27 @@ var outDir = args.Length > 0 ? args[0] : "viz-out";
 Directory.CreateDirectory(outDir);
 var names = args.Length > 1 ? args.Skip(1).ToArray() : new[] { "gable", "hip", "L" };
 var cat = CatalogDefaults.Create();
+if (names.Contains("detalhe"))
+{
+    // cortes de detalhe 2D em SVG (beiral, platibanda, cumeeira; com e sem notas)
+    var cases = new (string Name, Roofix.Core.Detail.DetailInput In)[]
+    {
+        ("beiral", new() { Kind = Roofix.Core.Detail.DetailKind.Beiral }),
+        ("beiral-laje", new() { Kind = Roofix.Core.Detail.DetailKind.Beiral, Trusses = false, Slab = true }),
+        ("beiral-notas", new() { Kind = Roofix.Core.Detail.DetailKind.Beiral, Annotate = true }),
+        ("platibanda", new() { Kind = Roofix.Core.Detail.DetailKind.Platibanda, Trusses = false }),
+        ("platibanda-notas", new() { Kind = Roofix.Core.Detail.DetailKind.Platibanda, Trusses = false, Annotate = true }),
+        ("cumeeira", new() { Kind = Roofix.Core.Detail.DetailKind.Cumeeira }),
+        ("cumeeira-pontalete", new() { Kind = Roofix.Core.Detail.DetailKind.Cumeeira, Trusses = false, Annotate = true }),
+    };
+    foreach (var (n, inp) in cases)
+    {
+        var dd = Roofix.Core.Detail.DetailBuilder.Build(inp, cat);
+        File.WriteAllText(Path.Combine(outDir, n + ".svg"), Roofix.Core.Detail.DetailSvg.Render(dd, 10));
+        Console.WriteLine($"{n}: {dd.Regions.Count} regiões, {dd.Lines.Count} linhas, {dd.Notes.Count} notas");
+    }
+    return;
+}
 foreach (var name in names)
 {
     var baseName = name.Split('-')[0];

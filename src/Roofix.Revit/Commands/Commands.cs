@@ -567,7 +567,7 @@ public sealed class CmdCorte : RoofixCommand
         if (m.Planes.Count == 0) { TaskDialog.Show("Roofix", "O telhado selecionado não tem faces superiores planas."); return Result.Cancelled; }
         var pd = Storage.Load(doc);
         var tpl = Storage.Template(pd);
-        var w = new SettingsWindow("Corte de detalhamento", "O corte é criado a partir do modelo (telhado nativo e tudo o que o Roofix gerou), sem textos nem cotas: o detalhamento fica livre para o seu padrão de anotação.",
+        var w = new SettingsWindow("Corte de detalhamento", "Desenho 2D: vista de desenho com hachuras por material e penas da NBR 6492, montada com as peças, a inclinação e o beiral deste telhado (sem textos nem cotas, a não ser que você peça). Corte do modelo: vista de corte do 3D gerado.",
             tpl.Detail, Workflow.Choices(doc));
         if (Theme.ShowModal(w, app.MainWindowHandle) != true) return Result.Cancelled;
         var s = tpl.Detail;
@@ -579,6 +579,10 @@ public sealed class CmdCorte : RoofixCommand
             if (fl?.TemplateJson != null) overhang = CoverTemplate.FromJson(fl.TemplateJson).Framing.Overhang;
         }
         catch { }
+
+        if (s.Mode == DetailMode.DesenhoComHachuras && s.Cut != DetailCut.Transversal)
+            return Drafting(app, doc, pd, tpl, roof, m);
+        if (s.Cut == DetailCut.Platibanda) s.Cut = DetailCut.Beiral; // no corte do modelo, a platibanda é o próprio beiral clicado
 
         var prompt = s.Cut switch
         {
@@ -687,6 +691,61 @@ public sealed class CmdCorte : RoofixCommand
             tr.Commit();
         }
         try { uidoc.ActiveView = view; } catch { uidoc.RequestViewChange(view); }
+        return Result.Succeeded;
+    }
+
+    /// <summary>Detalhe 2D (vista de desenho) com as peças, inclinação e beiral deste telhado e as escolhas dos lotes já gerados.</summary>
+    static Result Drafting(UIApplication app, Document doc, ProjectData pd, CoverTemplate tpl, Element roof, RoofModel m)
+    {
+        var s = tpl.Detail;
+        CoverTemplate From(string tool)
+        {
+            try { var l = LotService.FindSingle(pd, tool, roof.UniqueId) ?? pd.Lots.LastOrDefault(x => x.Tool == tool && x.RoofId == roof.UniqueId); return l?.TemplateJson != null ? CoverTemplate.FromJson(l.TemplateJson) : null; }
+            catch { return null; }
+        }
+        var fr = (From(Tools.Estrutura) ?? tpl).Framing;
+        var cv = (From(Tools.Cobertura) ?? tpl).Covering;
+        var dr = (From(Tools.Drenagem) ?? tpl).Drainage;
+        var cat = Session.Catalog;
+        var slopes = m.Planes.Where(p => !p.IsFlat).Select(p => p.SlopePercent).OrderBy(x => x).ToList();
+        var inp = new Roofix.Core.Detail.DetailInput
+        {
+            Kind = s.Cut switch { DetailCut.Platibanda => Roofix.Core.Detail.DetailKind.Platibanda, DetailCut.Cumeeira => Roofix.Core.Detail.DetailKind.Cumeeira, _ => Roofix.Core.Detail.DetailKind.Beiral },
+            SlopePct = slopes.Count > 0 ? slopes[slopes.Count / 2] : 35,
+            Overhang = fr.Overhang,
+            WallThickness = s.WallThickness,
+            Slab = s.Slab == DetailSlab.ComLaje || s.Slab == DetailSlab.ConformeEstrutura && fr.Support == SupportMode.PontaletesSobreLaje,
+            SlabThickness = s.SlabThickness,
+            Trusses = fr.Support == SupportMode.Tesouras && fr.UseTrusses,
+            ParapetHeight = s.ParapetHeight,
+            Underlay = s.Underlay, Soffit = s.Soffit, Gutter = s.EaveGutter, Annotate = s.Annotate,
+            Tile = cat.Tile(cv.Tile),
+            GutterSpec = cat.Gutter(dr.Gutter),
+            Rafter = cat.Profile(fr.RafterProfile), Batten = cat.Profile(fr.BattenProfile), Purlin = cat.Profile(fr.PurlinProfile),
+            Plate = cat.Profile(fr.WallPlateProfile), Fascia = cat.Profile(fr.FasciaProfile), Chord = cat.Profile(fr.TopChordProfile), Post = cat.Profile(fr.PostProfile)
+        };
+        // perfis metálicos não entram neste desenho (madeiramento): usa as peças de madeira padrão
+        foreach (var pr in new[] { nameof(inp.Rafter), nameof(inp.Batten), nameof(inp.Purlin), nameof(inp.Plate), nameof(inp.Chord), nameof(inp.Post) })
+        {
+            var prop = typeof(Roofix.Core.Detail.DetailInput).GetProperty(pr);
+            if (prop.GetValue(inp) is Roofix.Core.Catalog.Profile p && !p.IsWood) prop.SetValue(inp, null);
+        }
+        var drawing = Roofix.Core.Detail.DetailBuilder.Build(inp, cat);
+        View view;
+        int failed;
+        using (var tr = new Transaction(doc, "Roofix: detalhe 2D"))
+        {
+            tr.Start();
+            var drafter = new DetailDrafter(doc);
+            var kind = s.Cut switch { DetailCut.Platibanda => "platibanda", DetailCut.Cumeeira => "cumeeira", _ => "beiral" };
+            view = drafter.Draw(drawing, $"Roofix · Detalhe {kind} · {roof.Name}", s.Scale);
+            failed = drafter.Failed;
+            pd.TemplateJson = tpl.ToJson();
+            Storage.Save(doc, pd);
+            tr.Commit();
+        }
+        try { app.ActiveUIDocument.ActiveView = view; } catch { app.ActiveUIDocument.RequestViewChange(view); }
+        if (failed > 0) Session.Log($"Detalhe 2D: {failed} elemento(s) não puderam ser desenhados.");
         return Result.Succeeded;
     }
 

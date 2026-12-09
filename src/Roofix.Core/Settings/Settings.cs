@@ -449,13 +449,17 @@ public sealed class InvertedRoofSettings : ToolSettings
 }
 
 // ============================ M11/M14/M16 ============================
-public enum DetailCut { Beiral, Cumeeira, Transversal }
+public enum DetailCut { Beiral, Platibanda, Cumeeira, Transversal }
+public enum DetailMode { DesenhoComHachuras, CorteDoModelo }
+public enum DetailSlab { ConformeEstrutura, ComLaje, SemLaje }
 public enum DetailStyle { Linhas, Sombreado, CoresConsistentes, Realista }
 
 /// <summary>Corte de detalhamento gerado a partir do modelo (sem textos nem cotas).</summary>
 public sealed class DetailSettings : ToolSettings
 {
-    [Field("Tipo de corte", "Corte", "Beiral: recorte justo na calha e no beiral. Cumeeira: recorte na cumeeira. Transversal: corte completo do telhado.", Order = 1)]
+    [Field("Forma do detalhe", "Corte", "Desenho com hachuras: vista de desenho 2D montada peça a peça (alvenaria, concreto, madeira, telha, calha…) com as penas da NBR 6492. Corte do modelo: vista de corte do 3D gerado.", Order = 0)]
+    public DetailMode Mode { get; set; } = DetailMode.DesenhoComHachuras;
+    [Field("Tipo de corte", "Corte", "Beiral (com calha e forro), Platibanda (calha de platibanda, rufo e contrarrufo), Cumeeira (com emboçamento) ou Transversal (só corte do modelo).", Order = 1)]
     public DetailCut Cut { get; set; } = DetailCut.Beiral;
     [Field("Escala 1:", "Corte", "Escala da vista.", Min = 1, Max = 500, Order = 2)]
     public int Scale { get; set; } = 10;
@@ -467,8 +471,24 @@ public sealed class DetailSettings : ToolSettings
     public double Margin { get; set; } = 0.35;
     [Field("Modelo de vista", "Corte", "Modelo de vista aplicado ao corte (vazio = nenhum).", Choices = "viewTemplates", Order = 6)]
     public string ViewTemplate { get; set; } = "";
-    [Field("Esconder anotações", "Corte", "Oculta níveis, eixos, cortes e cotas na vista (o detalhe sai limpo, sem textos).", Order = 7)]
+    [Field("Esconder anotações", "Corte", "Corte do modelo: oculta níveis, eixos, cortes e cotas na vista (o detalhe sai limpo, sem textos).", Order = 7)]
     public bool HideAnnotations { get; set; } = true;
+    [Field("Textos e cotas", "Desenho", "Inclui a nomenclatura das peças com chamadas, a inclinação e as cotas principais. Desligado = só o desenho, para anotar no seu padrão.", Order = 10)]
+    public bool Annotate { get; set; } = false;
+    [Field("Espessura da parede", "Desenho", "Parede acabada (alvenaria + reboco).", Unit = "m", Min = 0.08, Max = 0.5, Order = 11)]
+    public double WallThickness { get; set; } = 0.15;
+    [Field("Laje", "Desenho", "Conforme a estrutura: laje quando o madeiramento está em pontaletes sobre laje.", Order = 12)]
+    public DetailSlab Slab { get; set; } = DetailSlab.ConformeEstrutura;
+    [Field("Espessura da laje", "Desenho", "", Unit = "m", Min = 0.06, Max = 0.4, Order = 13)]
+    public double SlabThickness { get; set; } = 0.10;
+    [Field("Altura da platibanda", "Desenho", "Acima da laje (aumentada se necessário para cobrir o telhado).", Unit = "m", Min = 0.3, Max = 3, Order = 14)]
+    public double ParapetHeight { get; set; } = 0.80;
+    [Field("Forro do beiral", "Desenho", "Lambri sob os caibros, da parede à testeira.", Order = 15)]
+    public bool Soffit { get; set; } = true;
+    [Field("Calha no beiral", "Desenho", "Calha suspensa presa na testeira (modelo das configurações de calhas).", Order = 16)]
+    public bool EaveGutter { get; set; } = true;
+    [Field("Manta e contrarripa", "Desenho", "Subcobertura sobre os caibros com contrarripa (ventila e drena sob as telhas).", Order = 17)]
+    public bool Underlay { get; set; } = true;
 }
 
 public sealed class GeneralSettings : ToolSettings

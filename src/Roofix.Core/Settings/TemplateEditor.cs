@@ -129,6 +129,7 @@ public static class TemplateEditor
             ["Curva45"] = "Curva 45°", ["Joelho60"] = "Joelho 60°", ["Joelho90"] = "Joelho 90° (trecho horizontal)",
             ["CurvaDeSaida"] = "Curva de saída (despeja afastado)", ["JoelhoParaCaixa"] = "Joelho 90° até a caixa de areia", ["CaixaDeAreia"] = "Direto na caixa de areia / ralo",
             ["Livre"] = "Livre (sem arremate)",
+            ["DesenhoComHachuras"] = "Desenho 2D com hachuras (vista de desenho)", ["CorteDoModelo"] = "Corte do modelo 3D", ["ConformeEstrutura"] = "Conforme a estrutura",
         };
         if (map.TryGetValue(s, out var l)) return l;
         return System.Text.RegularExpressions.Regex.Replace(s, "(?<=[a-z])(?=[A-Z])", " ");
