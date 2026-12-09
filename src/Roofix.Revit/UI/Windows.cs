@@ -260,7 +260,7 @@ public sealed class TemplateWindow : Window
         void Build()
         {
             tabs.Items.Clear();
-            foreach (var name in new[] { "General", "RoofGen", "Framing", "Covering", "Drainage", "FlatRoof", "Parapet", "Skylight", "Lantern", "Ventilation", "Penetration", "Safety", "Pv", "Equipment", "Spda", "GreenRoof", "InvertedRoof" })
+            foreach (var name in new[] { "General", "Framing", "Covering", "Drainage", "FlatRoof", "Parapet", "Lantern", "Ventilation", "Safety", "Pv", "Equipment", "Spda", "GreenRoof", "InvertedRoof" })
             {
                 var s = t.Get(name);
                 if (s == null) continue;

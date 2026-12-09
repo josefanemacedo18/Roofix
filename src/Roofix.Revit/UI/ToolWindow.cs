@@ -124,8 +124,8 @@ public sealed class ToolWindow : Window
 
     public static string SectionLabel(string s) => s switch
     {
-        "RoofGen" => "Telhado", "Framing" => "Estrutura", "Covering" => "Telhamento", "Drainage" => "Calhas", "FlatRoof" => "Laje",
-        "Parapet" => "Platibanda", "Skylight" => "Claraboia", "Lantern" => "Lanternim", "Ventilation" => "Ventilação", "Penetration" => "Passagens",
+        "Framing" => "Estrutura", "Covering" => "Telhamento", "Drainage" => "Calhas", "FlatRoof" => "Laje",
+        "Parapet" => "Platibanda", "Lantern" => "Lanternim", "Ventilation" => "Ventilação",
         "Safety" => "Segurança", "Pv" => "Fotovoltaico", "Equipment" => "Equipamentos", "Spda" => "SPDA", "GreenRoof" => "Telhado verde",
         "InvertedRoof" => "Invertida", "General" => "Geral", _ => s
     };

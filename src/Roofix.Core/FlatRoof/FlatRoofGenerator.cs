@@ -71,13 +71,6 @@ public static class FlatRoofGenerator
                     joints += Poly2.ClipLine(poly, holes, new Vec2(0, y), new Vec2(1, 0)).Sum(t => t.T1 - t.T0);
                 joints += per;
             }
-            if (s.ModelLayer && wp != null)
-            {
-                var el = Gen.Slab($"IMPERM-{p.Id}", Cat.Impermeabilizacao, "Impermeabilização", wp.Name, poly.Select(v => v.ToVec3(z)).ToList(), Vec3.UnitZ,
-                    Math.Max(wp.ThicknessM, 0.003), "Roofix Impermeabilização", holes.Count > 0 ? holes.Select(h => h.Select(v => v.ToVec3(z)).ToList()).ToList() : null);
-                el.AreaM2 = A; el.Stage = 6;
-                r.Add(el);
-            }
         }
         var wpArea = totalArea + totalPer * s.Upturn;
         if (wp != null) r.Item("Impermeabilização", wp.Name, "m²", wpArea * (1 + wp.OverlapPct / 100), wp.Name);
@@ -90,6 +83,11 @@ public static class FlatRoofGenerator
             r.Item("Impermeabilização", "Junta de dilatação", "m", joints);
         }
         r.Item("Drenagem", "Ralo", "un", drainCount);
+        if (s.ApplyLayersToType)
+        {
+            if (wp != null) r.Layers.Add(new LayerSpec { Name = wp.Name, ThicknessM = Math.Max(wp.ThicknessM, 0.003), Material = "Roofix Impermeabilização" });
+            if (s.MechanicalProtection) r.Layers.Add(new LayerSpec { Name = "Proteção mecânica", ThicknessM = 0.03, Material = "Roofix Proteção mecânica" });
+        }
         r.Summary["Área da laje"] = $"{totalArea:0.00} m²";
         r.Summary["Área impermeabilizada"] = $"{wpArea:0.00} m² (rodapé {s.Upturn:0.00} m)";
         r.Summary["Ralos"] = drainCount.ToString();

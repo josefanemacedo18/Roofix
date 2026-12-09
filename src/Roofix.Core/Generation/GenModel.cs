@@ -205,6 +205,23 @@ public sealed class TrussInfo
 }
 
 /// <summary>Resultado de uma ferramenta.</summary>
+/// <summary>Camada a acrescentar ao tipo nativo do Revit (de cima para baixo na ordem da lista invertida: o primeiro é o mais baixo).</summary>
+public sealed class LayerSpec
+{
+    public string Name { get; set; }
+    public double ThicknessM { get; set; }
+    public string Material { get; set; }
+    public bool Insulation { get; set; }
+}
+
+/// <summary>Guarda-corpo nativo do Revit ao longo de um caminho.</summary>
+public sealed class RailingSpec
+{
+    public string Key { get; set; }
+    public List<Vec3> Path { get; set; } = new();
+    public double Height { get; set; }
+}
+
 public sealed class GenResult
 {
     public string Tool { get; set; }
@@ -216,6 +233,12 @@ public sealed class GenResult
     public List<RoofCreateSpec> Roofs { get; } = new();
     public List<WallSpec> Walls { get; } = new();
     public List<OpeningSpec> Openings { get; } = new();
+    /// <summary>Camadas acrescentadas ao tipo nativo do hospedeiro (da mais baixa para a mais alta).</summary>
+    public List<LayerSpec> Layers { get; } = new();
+    /// <summary>Trechos de beiral que recebem calha nativa (Telhado › Calha) do Revit.</summary>
+    public List<List<Vec3>> Gutters { get; } = new();
+    /// <summary>Guarda-corpos nativos (Guarda-corpo › Desenhar caminho) do Revit.</summary>
+    public List<RailingSpec> Railings { get; } = new();
     /// <summary>Aberturas que a estrutura deve contornar ao ser regenerada.</summary>
     public List<PlaneOpening> PlaneOpenings { get; } = new();
     /// <summary>Indicadores principais (nome → valor) mostrados no resumo.</summary>

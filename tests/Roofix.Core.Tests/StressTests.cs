@@ -5,7 +5,6 @@ using Roofix.Core.Generation;
 using Roofix.Core.Geometry;
 using Roofix.Core.Model;
 using Roofix.Core.Quantities;
-using Roofix.Core.RoofGen;
 using Roofix.Core.Settings;
 using Roofix.Core.Validation;
 using Xunit;
@@ -142,35 +141,5 @@ public class StressTests
             }
         }
         _out.WriteLine($"{runs} execuções; {failedMembers} barras reprovadas (indicadas como erro ao usuário).");
-    }
-
-    [Fact]
-    public void GeradorDeTelhado_TodosFormatos_ContornosVariados()
-    {
-        var outlines = new List<List<Vec2>>
-        {
-            new() { new(0, 0), new(12, 0), new(12, 8), new(0, 8) },
-            new() { new(0, 0), new(8, 0), new(8, 8), new(0, 8) },
-            new() { new(0, 0), new(12, 0), new(12, 5), new(6, 5), new(6, 10), new(0, 10) },
-            new() { new(0, 0), new(40, 0), new(40, 20), new(0, 20) },
-            new() { new(0, 0), new(3, 0), new(3, 2.5), new(0, 2.5) },
-        };
-        foreach (var o in outlines)
-            foreach (RoofShapeType shape in Enum.GetValues(typeof(RoofShapeType)))
-                foreach (var dir in new[] { false, true })
-                {
-                    var poly = dir ? Enumerable.Reverse(o).ToList() : o;
-                    var s = new RoofGenSettings { Shape = shape, SlopePct = 30, Overhang = 0.5 };
-                    var r = RoofGenerator.Generate(poly, s, 25);
-                    Assert.DoesNotContain(r.Issues, i => i.Code == "FALHA_INTERNA");
-                    Assert.True(r.Roofs.Count > 0 || r.HasErrors, $"{shape}: nenhum telhado e nenhum erro");
-                    foreach (var spec in r.Roofs)
-                    {
-                        if (spec.IsExtrusion) { Assert.True(spec.ExtrusionLength > 0); continue; }
-                        Assert.True(spec.Footprint.Count >= 3);
-                        Assert.True(Math.Abs(Poly2.Area(spec.Footprint)) > 0.5, $"{shape}: contorno degenerado");
-                        foreach (var kv in spec.EdgeSlopes) Assert.InRange(kv.Key, 0, spec.Footprint.Count - 1);
-                    }
-                }
     }
 }

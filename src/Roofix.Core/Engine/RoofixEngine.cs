@@ -45,7 +45,7 @@ public sealed class ToolInput
 public static class Tools
 {
     public const string Estrutura = "Estrutura", Cobertura = "Cobertura", Drenagem = "Drenagem", Laje = "Laje", Platibanda = "Platibanda",
-        Claraboia = "Claraboia", Lanternim = "Lanternim", Ventilacao = "Ventilação", Passagens = "Passagens",
+        Lanternim = "Lanternim", Ventilacao = "Ventilação",
         LinhaDeVida = "Linha de vida", Ancoragens = "Pontos de ancoragem", GuardaCorpo = "Guarda-corpo", Escada = "Escada marinheiro",
         Alcapao = "Alçapão", Passarela = "Passarela", Fotovoltaico = "Fotovoltaico", CaixaDagua = "Caixa d'água", ArCondicionado = "Ar-condicionado",
         Mastro = "Mastro", Spda = "SPDA", TelhadoVerde = "Telhado verde", Invertida = "Cobertura invertida";
@@ -55,27 +55,23 @@ public static class Tools
         new() { Id = Estrutura, Label = "Estrutura", Panel = "Estrutura", SettingsName = nameof(CoverTemplate.Framing), ForFlat = false,
             Description = "Tesouras, terças, caibros, ripas, contraventamento e ligações em madeira, aço leve ou aço laminado, com verificação." },
         new() { Id = Cobertura, Label = "Telhamento", Panel = "Cobertura", SettingsName = nameof(CoverTemplate.Covering), ForFlat = false,
-            Description = "Telhas, cumeeiras, espigões, subcobertura, isolantes e forro." },
+            Description = "Contagem de telhas e peças especiais, cumeeiras e espigões, subcobertura, isolantes e arremate de aberturas existentes. A telha em si é o telhado nativo do Revit." },
         new() { Id = Drenagem, Label = "Calhas e rufos", Panel = "Cobertura", SettingsName = nameof(CoverTemplate.Drainage), ForFlat = false,
-            Description = "Calhas dimensionadas (NBR 10844), condutores, suportes, rufos, testeiras e forro de beiral." },
+            Description = "Dimensiona calhas e condutores (NBR 10844), cria a calha nativa do Revit nos beirais, condutores, suportes e rufos." },
         new() { Id = Laje, Label = "Laje impermeabilizada", Panel = "Laje", SettingsName = nameof(CoverTemplate.FlatRoof), ForSloped = false,
-            Description = "Caimento, ralos, regularização, impermeabilização e proteção mecânica." },
+            Description = "Caimento, ralos, regularização e juntas; acrescenta impermeabilização e proteção às camadas do tipo da laje." },
         new() { Id = Platibanda, Label = "Platibanda", Panel = "Laje", SettingsName = nameof(CoverTemplate.Parapet),
             Description = "Paredes de platibanda no contorno, rufo de topo e contrarrufo." },
-        new() { Id = Claraboia, Label = "Claraboia", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Skylight), Input = InputKind.Pontos, SingleLot = false,
-            Prompt = "Clique nos pontos do telhado onde ficarão as claraboias (ESC para terminar).", Description = "Claraboias planas ou domos com caixilho, rufo e recorte." },
         new() { Id = Lanternim, Label = "Lanternim", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Lantern), ForFlat = false,
             Description = "Lanternim sobre a cumeeira principal com venezianas e chapéu." },
         new() { Id = Ventilacao, Label = "Ventilação", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Ventilation), ForFlat = false,
             Description = "Dimensiona a ventilação do ático (telhas de ventilação e grelhas de beiral)." },
-        new() { Id = Passagens, Label = "Passagens", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Penetration), Input = InputKind.Pontos, SingleLot = false,
-            Prompt = "Clique nos pontos das passagens (ESC para terminar).", Description = "Chaminés, dutos, exaustores, antenas e tubos com rufos e recorte." },
         new() { Id = LinhaDeVida, Label = "Linha de vida", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety),
             Description = "Linha de vida na cumeeira com postes, cabo, absorvedor e tensionador." },
         new() { Id = Ancoragens, Label = "Ancoragens", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Pontos, SingleLot = false,
             Prompt = "Clique nos pontos de ancoragem (ESC para terminar).", Description = "Pontos de ancoragem individuais." },
         new() { Id = GuardaCorpo, Label = "Guarda-corpo", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety),
-            Description = "Guarda-corpo nas bordas (NR-18): postes, travessões e rodapé." },
+            Description = "Guarda-corpo nativo do Revit ao longo das bordas escolhidas (NR-18)." },
         new() { Id = Escada, Label = "Escada marinheiro", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Ponto, SingleLot = false,
             Prompt = "Clique perto da borda onde a escada chega.", Description = "Escada marinheiro com gaiola automática." },
         new() { Id = Alcapao, Label = "Alçapão", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Ponto, SingleLot = false,
@@ -93,9 +89,9 @@ public static class Tools
         new() { Id = Spda, Label = "SPDA", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Spda),
             Description = "Captação em malha, terminais aéreos, descidas e aterramento (NBR 5419)." },
         new() { Id = TelhadoVerde, Label = "Telhado verde", Panel = "Laje", SettingsName = nameof(CoverTemplate.GreenRoof),
-            Description = "Camadas de telhado verde com carga saturada." },
+            Description = "Acrescenta as camadas de telhado verde ao tipo da laje/telhado e verifica a carga saturada." },
         new() { Id = Invertida, Label = "Cobertura invertida", Panel = "Laje", SettingsName = nameof(CoverTemplate.InvertedRoof), ForSloped = false,
-            Description = "Isolante sobre a impermeabilização com lastro." },
+            Description = "Acrescenta isolante e lastro ao tipo da laje e verifica a flutuação." },
     };
 
     public static ToolInfo Get(string id) => All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -156,14 +152,12 @@ public static class RoofixEngine
             r = info.Id switch
             {
                 Tools.Estrutura => FramingGenerator.Generate(m, t.Framing, cat),
-                Tools.Cobertura => CoveringGenerator.Generate(m, t.Covering, cat, CeilingZFrom(framingForCeiling, cat)),
+                Tools.Cobertura => CoveringGenerator.Generate(m, t.Covering, cat),
                 Tools.Drenagem => DrainageGenerator.Generate(m, t.Drainage, cat),
                 Tools.Laje => FlatRoofGenerator.Generate(m, t.FlatRoof, cat),
                 Tools.Platibanda => ParapetGenerator.Generate(m, t.Parapet),
-                Tools.Claraboia => OpeningsGenerator.Skylights(m, t.Skylight, input.Points),
                 Tools.Lanternim => OpeningsGenerator.Lantern(m, t.Lantern),
                 Tools.Ventilacao => OpeningsGenerator.Ventilation(m, t.Ventilation),
-                Tools.Passagens => OpeningsGenerator.Penetrations(m, t.Penetration, input.Points),
                 Tools.LinhaDeVida => SafetyGenerator.Lifeline(m, t.Safety),
                 Tools.Ancoragens => SafetyGenerator.Anchors(m, t.Safety, input.Points),
                 Tools.GuardaCorpo => SafetyGenerator.Guardrail(m, t.Safety),
@@ -212,7 +206,7 @@ public static class RoofixEngine
         IEnumerable<GenResult> existing = null, IProgress<(int, string)> progress = null, CancellationToken ct = default)
     {
         var ids = toolIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var order = new[] { Tools.Claraboia, Tools.Lanternim, Tools.Passagens, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
+        var order = new[] { Tools.Lanternim, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
             Tools.Estrutura, Tools.Cobertura, Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao, Tools.LinhaDeVida, Tools.Ancoragens,
             Tools.GuardaCorpo, Tools.Escada, Tools.Passarela, Tools.CaixaDagua, Tools.ArCondicionado, Tools.Mastro, Tools.Spda };
         ids = ids.OrderBy(i => { var k = Array.IndexOf(order, Tools.Get(i)?.Id ?? i); return k < 0 ? 99 : k; }).ToList();

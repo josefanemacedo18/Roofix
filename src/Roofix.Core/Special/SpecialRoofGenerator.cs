@@ -12,28 +12,17 @@ public static class SpecialRoofGenerator
 
     sealed record LayerDef(string Name, double Thickness, double DensityKgM3, string Category, string Material, double AreaFactor = 1.0, string Unit = "m²");
 
-    static void StackLayers(GenResult r, RoofModel m, IEnumerable<RoofPlane> planes, List<LayerDef> layers, bool model, string prefix)
+    /// <summary>Cargas e quantitativos das camadas; a geometria vai para o tipo nativo do Revit (camadas do telhado/laje).</summary>
+    static void StackLayers(GenResult r, RoofModel m, IEnumerable<RoofPlane> planes, List<LayerDef> layers, bool toType, string prefix)
     {
         foreach (var p in planes)
         {
-            double off = 0, kg = 0;
-            foreach (var L in layers)
-            {
-                if (model && L.Thickness >= 0.001)
-                {
-                    var poly = p.Outer.Select(v => v + p.Normal * off).ToList();
-                    var holes = p.Holes.Count > 0 ? p.Holes.Select(h => h.Select(v => v + p.Normal * off).ToList()).ToList() : null;
-                    var el = Gen.Slab($"{prefix}-{p.Id}-{L.Name}", L.Category, L.Name, L.Name, poly, p.Normal, L.Thickness, L.Material, holes);
-                    el.PlaneId = p.Id; el.Stage = 6; el.AreaM2 = p.Area; el.VolumeM3 = p.Area * L.Thickness;
-                    el.MassKg = el.VolumeM3 * L.DensityKgM3;
-                    r.Add(el);
-                }
-                off += L.Thickness;
-                kg += p.Area * L.Thickness * L.DensityKgM3;
-            }
-            var q = kg * G / 1000 / Math.Max(p.Area, 1e-6);
-            r.ExtraLoads[p.Id] = q;
+            double kg = layers.Sum(L => p.Area * L.Thickness * L.DensityKgM3);
+            r.ExtraLoads[p.Id] = kg * G / 1000 / Math.Max(p.Area, 1e-6);
         }
+        if (toType)
+            foreach (var L in layers.Where(L => L.Thickness >= 0.001))
+                r.Layers.Add(new LayerSpec { Name = L.Name, ThicknessM = L.Thickness, Material = L.Material, Insulation = L.Material == "Roofix Isolante" });
         var area = planes.Sum(p => p.Area);
         foreach (var L in layers)
         {
@@ -63,7 +52,7 @@ public static class SpecialRoofGenerator
             new("Substrato extensivo", s.SubstrateThickness, s.SubstrateDensity, Cat.Cobertura, "Roofix Substrato", 1.0, "m³"),
             new("Vegetação extensiva", 0.03, 150, Cat.Cobertura, "Roofix Vegetação"),
         };
-        StackLayers(r, m, planes, layers, s.ModelLayers, "VERDE");
+        StackLayers(r, m, planes, layers, s.ApplyLayersToType, "VERDE");
         var maxQ = r.ExtraLoads.Count > 0 ? r.ExtraLoads.Values.Max() : 0;
         if (maxQ > s.AllowableLoad)
             r.Issues.Add(Issue.Error("VERDE_CARGA", $"Carga saturada {maxQ:0.00} kN/m² acima da admissível {s.AllowableLoad:0.00} kN/m².",
@@ -89,7 +78,7 @@ public static class SpecialRoofGenerator
             new("Geotêxtil filtrante", 0.002, 200, Cat.Cobertura, "Roofix Geotêxtil", 1.10),
             new("Brita (lastro)", s.BallastThickness, 1700, Cat.Cobertura, "Roofix Brita", 1.0, "m³"),
         };
-        StackLayers(r, m, planes, layers, s.ModelLayers, "INV");
+        StackLayers(r, m, planes, layers, s.ApplyLayersToType, "INV");
         var q = r.ExtraLoads.Count > 0 ? r.ExtraLoads.Values.Max() : 0;
         // lastro mínimo contra flutuação/vento do isolante (regra prática: 0,5 kN/m² a cada 50 mm de XPS)
         var need = 0.5 * (layers[0].Thickness / 0.05);

@@ -108,28 +108,15 @@ public static class SafetyGenerator
                                        && (s.GuardSides & RoofGeometryHelpers.SideOf(RoofGeometryHelpers.OutwardOf(m, e))) != 0).ToList();
         if (edges.Count == 0) { r.Issues.Add(Issue.Warn("GUARDA_CORPO_SEM_BORDAS", "Nenhuma borda selecionada para guarda-corpo.")); return r; }
         int k = 0, posts = 0; double rail = 0;
+        // o guarda-corpo é criado pela ferramenta nativa do Revit (Guarda-corpo); aqui só o caminho, recuado 10 cm da borda
         foreach (var e in edges)
         {
-            k++;
             var outw = RoofGeometryHelpers.OutwardOf(m, e);
             var inset = -outw * 0.10;
             var a = e.A + inset; var b = e.B + inset;
             var L = a.DistanceTo(b);
-            int n = Math.Max(1, (int)Math.Ceiling(L / s.GuardPostSpacing - 1e-9));
-            for (int i = 0; i <= n; i++)
-            {
-                var p = Vec3.Lerp(a, b, (double)i / n);
-                var post = Gen.Cyl($"GC{k}-POSTE-{i}", Cat.Seguranca, "Poste de guarda-corpo", "Poste de guarda-corpo", p, p + Vec3.UnitZ * s.GuardHeight, 0.024, Steel);
-                post.Stage = 9; r.Add(post); posts++;
-            }
-            foreach (var (h, nm) in new[] { (s.GuardHeight, "SUP"), (s.GuardMid, "INT") })
-            {
-                var el = Gen.Cyl($"GC{k}-TRAV-{nm}", Cat.Seguranca, "Travessa de guarda-corpo", "Travessa de guarda-corpo", a + Vec3.UnitZ * h, b + Vec3.UnitZ * h, 0.019, Steel);
-                el.Stage = 9; r.Add(el);
-            }
-            var dir = (b - a).Normalize();
-            var toe = Gen.Box($"GC{k}-RODAPE", Cat.Seguranca, "Rodapé de guarda-corpo", "Rodapé de guarda-corpo", Vec3.Lerp(a, b, 0.5) + Vec3.UnitZ * (s.ToeBoard / 2), dir, Vec3.UnitZ, L, s.ToeBoard, 0.02, Steel);
-            toe.Stage = 9; r.Add(toe);
+            r.Railings.Add(new RailingSpec { Key = $"GC-{++k}", Path = new() { a, b }, Height = s.GuardHeight });
+            posts += Math.Max(1, (int)Math.Ceiling(L / s.GuardPostSpacing - 1e-9)) + 1;
             rail += L;
         }
         r.Item("Segurança", "Poste de guarda-corpo", "un", posts, null, null);

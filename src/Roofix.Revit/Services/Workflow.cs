@@ -20,6 +20,8 @@ public static class Workflow
         var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).Select(l => l.Name).ToList();
         var roofTypes = new FilteredElementCollector(doc).OfClass(typeof(RoofType)).Cast<RoofType>().Select(t => t.Name).OrderBy(x => x).ToList();
         var wallTypes = new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>().Where(t => t.Kind == WallKind.Basic).Select(t => t.Name).OrderBy(x => x).ToList();
+        var railingTypes = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Architecture.RailingType)).Select(t => t.Name).OrderBy(x => x).ToList();
+        var gutterTypes = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Architecture.GutterType)).Select(t => t.Name).OrderBy(x => x).ToList();
         return key =>
         {
             var parts = key.Split(':');
@@ -39,6 +41,8 @@ public static class Workflow
                 case "levels": return levels;
                 case "roofTypes": return roofTypes;
                 case "wallTypes": return wallTypes;
+                case "railingTypes": return railingTypes;
+                case "gutterTypes": return gutterTypes;
                 default: return Array.Empty<string>();
             }
         };
@@ -132,12 +136,24 @@ public static class Workflow
                     : RoofixEngine.RunSet(t.Model, tpl, Session.Catalog, toolIds, t.Existing);
                 last.Add((t, res));
                 data.Results.AddRange(res);
+                // calhas e guarda-corpos nativos aparecem na prévia como linhas (são criados pelo Revit ao aplicar)
+                foreach (var r in res)
+                {
+                    foreach (var g in r.Gutters) for (int k = 0; k + 1 < g.Count; k++) data.Lines.Add((g[k], g[k + 1]));
+                    foreach (var rl in r.Railings)
+                        for (int k = 0; k + 1 < rl.Path.Count; k++)
+                        {
+                            data.Lines.Add((rl.Path[k], rl.Path[k + 1]));
+                            var up = new Vec3(0, 0, rl.Height);
+                            data.Lines.Add((rl.Path[k] + up, rl.Path[k + 1] + up));
+                        }
+                }
             }
             return data;
         }
 
         var sections = toolIds.SelectMany(SectionsFor).Distinct().ToArray();
-        var desc = infos.Count == 1 ? main.Description : "Gera o conjunto selecionado respeitando as dependências: cargas de equipamentos entram na estrutura, aberturas são contornadas e o forro acompanha o banzo inferior.";
+        var desc = infos.Count == 1 ? main.Description : "Gera o conjunto selecionado respeitando as dependências: cargas de equipamentos entram na estrutura, aberturas existentes (claraboias e aberturas nativas) são contornadas pela estrutura.";
         var win = new ToolWindow(title ?? (infos.Count == 1 ? main.Label : "Gerar cobertura completa"), desc + (targets.Count > 1 ? $"\n{targets.Count} telhados selecionados." : ""),
             template, sections, Compute, Choices(doc), ProfileSize);
         if (Theme.ShowModal(win, app.MainWindowHandle) != true || last == null) return Result.Cancelled;
@@ -157,11 +173,12 @@ public static class Workflow
                 WarningSwallower.Attach(t);
                 t.Start();
                 var f = new ShapeFactory(doc, Session.Catalog);
+                var layered = new HashSet<string>();
                 foreach (var (tg2, results) in last)
                 {
                     foreach (var r in results)
                     {
-                        if (r.Elements.Count == 0 && r.Walls.Count == 0 && r.Openings.Count == 0 && r.Items.Count == 0) continue;
+                        if (r.Elements.Count == 0 && r.Walls.Count == 0 && r.Openings.Count == 0 && r.Items.Count == 0 && r.Layers.Count == 0 && r.Gutters.Count == 0 && r.Railings.Count == 0) continue;
                         var info = Tools.Get(r.Tool);
                         var lot = (info?.SingleLot ?? true) ? LotService.FindSingle(pd, r.Tool, tg2.Roof.UniqueId) : null;
                         lot ??= new LotRecord { Tool = r.Tool, RoofId = tg2.Roof.UniqueId };
@@ -173,14 +190,23 @@ public static class Workflow
                             lot.BaseZ = input.BaseZ;
                         }
                         var rep = LotService.Apply(doc, pd, lot, r, tg2.Roof, f);
+                        if (rep.TypeChanged) layered.Add(tg2.Roof.UniqueId);
                         Merge(report, rep);
                     }
+                }
+                // camadas acrescentadas ao tipo mudam a face superior: refaz tudo o que está sobre este telhado/laje
+                foreach (var roofId in layered)
+                {
+                    doc.Regenerate();
+                    var all = pd.Lots.Where(l => l.RoofId == roofId).ToList();
+                    if (all.Count == 0) continue;
+                    Merge(report, Regenerate(doc, Ordered(all), pd));
                 }
                 // dependências: aberturas e cargas novas exigem refazer estrutura/telhamento já gerados
                 if (!toolIds.Contains(Tools.Estrutura))
                     foreach (var (tg2, results) in last)
                     {
-                        if (!results.Any(r => r.PlaneOpenings.Count > 0 || r.ExtraLoads.Count > 0)) continue;
+                        if (!results.Any(r => r.PlaneOpenings.Count > 0 || r.ExtraLoads.Count > 0) || layered.Contains(tg2.Roof.UniqueId)) continue;
                         var deps = pd.Lots.Where(l => l.RoofId == tg2.Roof.UniqueId && (l.Tool == Tools.Estrutura || l.Tool == Tools.Cobertura || l.Tool == Tools.Drenagem)).ToList();
                         if (deps.Count == 0) continue;
                         var rr = Regenerate(doc, Ordered(deps), pd);
@@ -228,7 +254,7 @@ public static class Workflow
     /// <summary>Ordem de dependência: aberturas/cargas antes da estrutura, estrutura antes do telhamento. Ignora lotes não regeneráveis.</summary>
     public static IEnumerable<LotRecord> Ordered(IEnumerable<LotRecord> lots)
     {
-        var order = new[] { Tools.Claraboia, Tools.Lanternim, Tools.Passagens, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
+        var order = new[] { Tools.Lanternim, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
             Tools.Estrutura, Tools.Cobertura, Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao };
         return lots.Where(l => Tools.Get(l.Tool) != null).OrderBy(l => { var k = Array.IndexOf(order, l.Tool); return k < 0 ? 99 : k; }).ToList();
     }
@@ -247,7 +273,7 @@ public static class Workflow
     static void Merge(ApplyReport a, ApplyReport b)
     {
         a.Created += b.Created; a.Updated += b.Updated; a.Kept += b.Kept; a.Deleted += b.Deleted; a.Locked += b.Locked;
-        a.Failed += b.Failed; a.Natives += b.Natives; a.Simplified = Math.Max(a.Simplified, b.Simplified);
+        a.Failed += b.Failed; a.Natives += b.Natives; a.TypeChanged |= b.TypeChanged; a.Simplified = Math.Max(a.Simplified, b.Simplified);
         a.Messages.AddRange(b.Messages);
     }
 

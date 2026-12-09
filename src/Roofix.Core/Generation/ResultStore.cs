@@ -31,6 +31,7 @@ public static class ResultStore
             });
         c.Items.AddRange(r.Items); c.Issues.AddRange(r.Issues); c.Trusses.AddRange(r.Trusses.Select(t => { var x = new TrussInfo { Index = t.Index, TypeMark = t.TypeMark, Station = t.Station, Span = t.Span, Height = t.Height, MassKg = t.MassKg, Stable = t.Stable }; return x; }));
         c.Openings.AddRange(r.Openings); c.PlaneOpenings.AddRange(r.PlaneOpenings);
+        c.Layers.AddRange(r.Layers); c.Gutters.AddRange(r.Gutters); c.Railings.AddRange(r.Railings);
         foreach (var kv in r.Summary) c.Summary[kv.Key] = kv.Value;
         foreach (var kv in r.ExtraLoads) c.ExtraLoads[kv.Key] = kv.Value;
         return c;

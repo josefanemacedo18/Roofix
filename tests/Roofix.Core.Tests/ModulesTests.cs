@@ -8,7 +8,6 @@ using Roofix.Core.Geometry;
 using Roofix.Core.Intelligence;
 using Roofix.Core.Model;
 using Roofix.Core.Quantities;
-using Roofix.Core.RoofGen;
 using Roofix.Core.Settings;
 using Roofix.Core.Validation;
 using Xunit;
@@ -106,7 +105,7 @@ public class ModulesTests
         var m = RoofSamples.Analyze(RoofSamples.Hip());
         var t = new CoverTemplate();
         var pts = new List<Vec3> { new(5, 2, 0) };
-        foreach (var id in new[] { Tools.Claraboia, Tools.Passagens, Tools.Ancoragens, Tools.Escada, Tools.Alcapao, Tools.ArCondicionado, Tools.Mastro, Tools.CaixaDagua })
+        foreach (var id in new[] { Tools.Ancoragens, Tools.Escada, Tools.Alcapao, Tools.ArCondicionado, Tools.Mastro, Tools.CaixaDagua })
         {
             var r = RoofixEngine.Run(id, m, t, Cat, new ToolInput { Points = pts, BaseZ = 2.6 });
             Dump(r); AssertGeometryValid(r);
@@ -115,21 +114,48 @@ public class ModulesTests
         }
         var walk = RoofixEngine.Run(Tools.Passarela, m, t, Cat, new ToolInput { Points = new() { new(2, 1.5, 0), new(8, 1.5, 0) } });
         Assert.NotEmpty(walk.Elements);
-        var missing = RoofixEngine.Run(Tools.Claraboia, m, t, Cat, new ToolInput());
+        var missing = RoofixEngine.Run(Tools.Ancoragens, m, t, Cat, new ToolInput());
         Assert.Contains(missing.Issues, i => i.Code == "SEM_PONTOS");
     }
 
     [Fact]
-    public void Skylight_creates_opening_and_framing_avoids_it()
+    public void Existing_openings_are_contoured_and_flashed()
+    {
+        // claraboia/abertura nativa do Revit chega como furo na face do telhado
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var p = m.Planes[0];
+        var c = Poly2.Centroid(p.Local);
+        var hole = new List<Vec2> { c + new Vec2(-0.5, -0.5), c + new Vec2(0.5, -0.5), c + new Vec2(0.5, 0.5), c + new Vec2(-0.5, 0.5) };
+        m.Openings.Add(new PlaneOpening { PlaneId = p.Id, LocalPolygon = hole, Kind = "Abertura existente", AddTrimmers = true });
+        var res = RoofixEngine.RunSet(m, new CoverTemplate(), Cat, new[] { Tools.Estrutura, Tools.Cobertura });
+        Assert.DoesNotContain(res.SelectMany(r => r.Issues), i => i.Code == "FALHA_INTERNA");
+        Assert.Contains(res[1].Items, i => i.Item == "Rufo de passagem" && i.Qty >= 4);
+    }
+
+    [Fact]
+    public void Native_tools_are_not_duplicated()
     {
         var m = RoofSamples.Analyze(RoofSamples.Gable());
         var t = new CoverTemplate();
-        var sky = RoofixEngine.Run(Tools.Claraboia, m, t, Cat, new ToolInput { Points = { new Vec3(5, 2, 0) } });
-        Assert.Single(sky.PlaneOpenings);
-        Assert.Single(sky.Openings);
-        var res = RoofixEngine.RunSet(m, t, Cat, new[] { Tools.Estrutura }, new[] { sky });
-        Assert.Contains(m.Openings, o => o.Kind == "Claraboia");
-        Assert.DoesNotContain(res[0].Issues, i => i.Code == "FALHA_INTERNA");
+        var cov = RoofixEngine.Run(Tools.Cobertura, m, t, Cat);
+        Assert.DoesNotContain(cov.Elements, e => e.Category == Roofix.Core.Generation.Cat.Forro || e.Role == "Camada de telha");
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
+        Assert.DoesNotContain(dr.Elements, e => e.Role is "Calha" or "Testeira" or "Forro de beiral");
+        Assert.NotEmpty(dr.Gutters);
+        Assert.Contains(dr.Elements, e => e.Role == "Condutor");
+        var gc = RoofixEngine.Run(Tools.GuardaCorpo, m, t, Cat);
+        Assert.Empty(gc.Elements);
+        Assert.NotEmpty(gc.Railings);
+        var flat = RoofSamples.Analyze(RoofSamples.Flat());
+        var green = RoofixEngine.Run(Tools.TelhadoVerde, flat, t, Cat);
+        Assert.Empty(green.Elements);
+        Assert.True(green.Layers.Count >= 4);
+        Assert.NotEmpty(green.ExtraLoads);
+        var laje = RoofixEngine.Run(Tools.Laje, flat, t, Cat);
+        Assert.DoesNotContain(laje.Elements, e => e.Category == Roofix.Core.Generation.Cat.Impermeabilizacao);
+        Assert.NotEmpty(laje.Layers);
+        var back = ResultStore.Deserialize(ResultStore.Serialize(dr));
+        Assert.Equal(dr.Gutters.Count, back.Gutters.Count);
     }
 
     [Fact]
@@ -164,42 +190,6 @@ public class ModulesTests
         _out.WriteLine($"descidas I={d1} IV={d4}");
         Assert.True(d1 > d4);
         Assert.True(d4 >= 5); // perímetro 100 m / 20
-    }
-
-    [Theory]
-    [InlineData(RoofShapeType.UmaAgua, 1)]
-    [InlineData(RoofShapeType.DuasAguas, 1)]
-    [InlineData(RoofShapeType.QuatroAguas, 1)]
-    [InlineData(RoofShapeType.Mansarda, 2)]
-    [InlineData(RoofShapeType.Shed, 3)]
-    [InlineData(RoofShapeType.Curvo, 1)]
-    public void RoofGen_shapes(RoofShapeType shape, int roofs)
-    {
-        var outline = new List<Vec2> { new(0, 0), new(12, 0), new(12, 8), new(0, 8) };
-        var r = RoofGenerator.Generate(outline, new RoofGenSettings { Shape = shape });
-        Dump(r);
-        Assert.Equal(roofs, r.Roofs.Count);
-        var fp = r.Roofs[0].Footprint;
-        Assert.True(r.Roofs.Sum(x => Poly2.Area(x.Footprint)) > 96, "beiral aplicado");
-        if (shape == RoofShapeType.DuasAguas)
-        {
-            Assert.Equal(2, r.Roofs[0].EdgeSlopes.Count);
-            foreach (var k in r.Roofs[0].EdgeSlopes.Keys)
-            {
-                var d = fp[(k + 1) % fp.Count] - fp[k];
-                Assert.True(Math.Abs(d.X) > Math.Abs(d.Y), "inclinação nas bordas longas");
-            }
-        }
-        if (shape == RoofShapeType.UmaAgua) Assert.Single(r.Roofs[0].EdgeSlopes);
-    }
-
-    [Fact]
-    public void ChainLoop_from_wall_axes()
-    {
-        var segs = new List<(Vec2, Vec2)> { (new(0, 0), new(10, 0)), (new(0, 8), new(0, 0.02)), (new(10, 8), new(0, 8)), (new(10, 0.03), new(10, 8)) };
-        var loop = RoofGenerator.ChainLoop(segs);
-        Assert.Equal(4, loop.Count);
-        Assert.Equal(80, Poly2.Area(loop), 1);
     }
 
     [Fact]
@@ -298,7 +288,6 @@ public class ModulesTests
                 Assert.True(Cat.Profile(prof) != null, $"{p.Name}: perfil {prof} inexistente");
             Assert.NotNull(Cat.Gutter(p.Drainage.Gutter));
             Assert.Equal(p.Drainage.Gutter, Cat.Gutter(p.Drainage.Gutter).Name);
-            if (!string.IsNullOrEmpty(p.Covering.Ceiling)) Assert.NotNull(Cat.Layer(p.Covering.Ceiling));
             if (!string.IsNullOrEmpty(p.Covering.Underlay)) Assert.NotNull(Cat.Layer(p.Covering.Underlay));
             Assert.NotNull(Cat.Layer(p.FlatRoof.Waterproofing));
         }

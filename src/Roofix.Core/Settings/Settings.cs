@@ -51,43 +51,7 @@ public static class Json
 }
 
 // ============================ M1 ============================
-public enum RoofShapeType { UmaAgua, DuasAguas, QuatroAguas, Mansarda, Shed, Curvo }
-public enum FootprintSource { Paredes, Linhas }
-public enum LinesMeaning { FaceExternaDaParede, ContornoDoBeiral }
 
-public sealed class RoofGenSettings : ToolSettings
-{
-    [Field("Tipo de telhado", "Forma", "Define quais bordas recebem inclinação.", Order = 1)]
-    public RoofShapeType Shape { get; set; } = RoofShapeType.DuasAguas;
-    [Field("Inclinação", "Forma", "Inclinação das águas. Deve respeitar o mínimo da telha.", Unit = "%", Min = 1, Max = 400, Order = 2)]
-    public double SlopePct { get; set; } = 30;
-    [Field("Beiral", "Forma", "Avanço do telhado além da face externa das paredes.", Unit = "m", Min = 0, Max = 3, Order = 3)]
-    public double Overhang { get; set; } = 0.6;
-    [Field("As linhas representam", "Forma", "Ao gerar a partir de linhas/DWG: o que o contorno representa.", Order = 4)]
-    public LinesMeaning LinesAre { get; set; } = LinesMeaning.FaceExternaDaParede;
-    [Field("Lado baixo (uma água)", "Forma", "Para telhado de uma água: lado para onde a água escoa.", Order = 5)]
-    public SideFilter LowSide { get; set; } = SideFilter.Frente;
-    [Field("Nível", "Revit", "Nível de base do telhado.", Choices = "levels", Order = 10)]
-    public string Level { get; set; }
-    [Field("Deslocamento da base", "Revit", "Altura da base do telhado acima do nível.", Unit = "m", Min = -50, Max = 50, Order = 11)]
-    public double BaseOffset { get; set; } = 0;
-    [Field("Tipo de telhado Revit", "Revit", "Tipo (família de sistema) usado no telhado criado.", Choices = "roofTypes", Order = 12)]
-    public string RoofType { get; set; }
-    [Field("Inclinação inferior (mansarda)", "Mansarda", "Inclinação da parte íngreme.", Unit = "%", Min = 50, Max = 1000, Order = 20)]
-    public double MansardLowerSlopePct { get; set; } = 250;
-    [Field("Altura da quebra (mansarda)", "Mansarda", "Altura onde a inclinação muda.", Unit = "m", Min = 0.3, Max = 10, Order = 21)]
-    public double MansardBreakHeight { get; set; } = 1.5;
-    [Field("Número de sheds", "Shed", "Quantidade de dentes de serra.", Min = 1, Max = 40, Order = 30)]
-    public int ShedCount { get; set; } = 3;
-    [Field("Fechamento vertical em vidro", "Shed", "Gera o pano de vidro na face vertical de cada shed.", Order = 31)]
-    public bool ShedGlazing { get; set; } = true;
-    [Field("Flecha do arco (curvo)", "Curvo", "Altura do arco do telhado curvo.", Unit = "m", Min = 0.2, Max = 20, Order = 40)]
-    public double CurvedRise { get; set; } = 1.5;
-    [Field("Espessura (curvo)", "Curvo", "Espessura da extrusão do telhado curvo.", Unit = "m", Min = 0.01, Max = 1, Order = 41, Advanced = true)]
-    public double CurvedThickness { get; set; } = 0.1;
-}
-
-// ============================ M3 ============================
 public sealed class FramingSettings : ToolSettings
 {
     [Field("Sistema estrutural", "Sistema", "Ao trocar, os perfis padrão do sistema são aplicados.", Order = 1)]
@@ -229,7 +193,6 @@ public sealed class FramingSettings : ToolSettings
 }
 
 // ============================ M4 ============================
-public enum CeilingLevel { BanzoInferior, Frechal, Personalizado }
 
 public sealed class CoveringSettings : ToolSettings
 {
@@ -237,10 +200,10 @@ public sealed class CoveringSettings : ToolSettings
     public string Tile { get; set; } = "Cerâmica Romana";
     [Field("Perda", "Telhamento", "Acréscimo para cortes e quebras.", Unit = "%", Min = 0, Max = 50, Order = 2)]
     public double WastePct { get; set; } = 5;
+    [Field("Rufos em aberturas existentes", "Telhamento", "Conta rufo e selante ao redor de claraboias, chaminés e aberturas já existentes no telhado.", Order = 5)]
+    public bool OpeningFlashings { get; set; } = true;
     [Field("Modelar cumeeiras e espigões de telha", "Telhamento", "Cria as peças de arremate sobre cumeeiras e espigões.", Order = 3)]
     public bool ModelRidgeCaps { get; set; } = true;
-    [Field("Modelar camada de telha", "Telhamento", "Cria uma camada com a espessura da telha sobre cada água.", Order = 4)]
-    public bool ModelTileLayer { get; set; } = false;
     [Field("Subcobertura", "Camadas", "Manta sob a telha. Vazio = nenhuma.", Choices = "layers:Subcobertura", Order = 10)]
     public string Underlay { get; set; } = "Manta aluminizada";
     [Field("Isolante térmico", "Camadas", "Vazio = nenhum.", Choices = "layers:Isolante", Order = 11)]
@@ -249,17 +212,7 @@ public sealed class CoveringSettings : ToolSettings
     public string Acoustic { get; set; } = "";
     [Field("Deck para shingle", "Camadas", "Usado automaticamente quando a telha é shingle.", Choices = "layers:Deck", Order = 13)]
     public string Deck { get; set; } = "Chapa OSB 11mm";
-    [Field("Forro", "Forro", "Vazio = sem forro.", Choices = "layers:Forro", Order = 20)]
-    public string Ceiling { get; set; } = "Forro de gesso 12,5mm";
-    [Field("Altura do forro", "Forro", "Onde o forro é posicionado.", Order = 21)]
-    public CeilingLevel CeilingAt { get; set; } = CeilingLevel.BanzoInferior;
-    [Field("Cota personalizada do forro", "Forro", "Usada quando a altura do forro é Personalizado (relativa ao nível).", Unit = "m", Min = -10, Max = 50, Order = 22)]
-    public double CeilingCustomHeight { get; set; } = 2.8;
-    [Field("Espaçamento da estrutura do forro", "Forro", "Perfis/sarrafos que sustentam o forro.", Unit = "m", Min = 0.2, Max = 1.5, Order = 23)]
-    public double CeilingFramingSpacing { get; set; } = 0.6;
-    [Field("Modelar forro", "Forro", "Cria o forro no modelo.", Order = 24)]
-    public bool ModelCeiling { get; set; } = true;
-    [Field("Beiral (para forro)", "Forro", "Usado para descontar o beiral da área de forro.", Unit = "m", Min = 0, Max = 3, Order = 25)]
+    [Field("Beiral", "Camadas", "Usado para descontar o beiral da área de isolamento sob o telhado.", Unit = "m", Min = 0, Max = 3, Order = 25)]
     public double Overhang { get; set; } = 0.6;
 }
 
@@ -278,6 +231,8 @@ public sealed class DrainageSettings : ToolSettings
     public bool AutoAdjust { get; set; } = true;
     [Field("Afastamento da calha abaixo do beiral", "Calhas", "Distância vertical entre beiral e topo da calha.", Unit = "m", Min = 0, Max = 0.3, Order = 6, Advanced = true)]
     public double GutterDrop { get; set; } = 0.03;
+    [Field("Tipo de calha do Revit", "Calhas", "Tipo da calha nativa (Telhado › Calha) criada ao longo do beiral. Vazio = primeiro tipo do projeto.", Choices = "gutterTypes", Order = 7)]
+    public string RevitGutterType { get; set; } = "";
     [Field("Condutor", "Condutores", "Modelo de condutor vertical.", Choices = "downpipes", Order = 10)]
     public string Downpipe { get; set; } = "Condutor PVC Ø100";
     [Field("Espaçamento máximo entre condutores", "Condutores", "Limite de distância entre descidas.", Unit = "m", Min = 2, Max = 60, Order = 11)]
@@ -302,13 +257,7 @@ public sealed class DrainageSettings : ToolSettings
     public bool ModelFlashings { get; set; } = true;
     [Field("Desenvolvimento do rufo", "Rufos e acabamentos", "Largura da chapa do rufo.", Unit = "m", Min = 0.1, Max = 1.5, Order = 32)]
     public double FlashingWidth { get; set; } = 0.30;
-    [Field("Testeira", "Rufos e acabamentos", "Tábua/chapa de acabamento nas bordas.", Order = 33)]
-    public bool Fascia { get; set; } = true;
-    [Field("Perfil da testeira", "Rufos e acabamentos", "Perfil da testeira.", Choices = "profiles", Order = 34)]
-    public string FasciaProfile { get; set; } = "Tábua 2,5x20";
-    [Field("Forro de beiral", "Rufos e acabamentos", "Fechamento inferior do beiral.", Order = 35)]
-    public bool Soffit { get; set; } = true;
-    [Field("Beiral (para forro de beiral)", "Rufos e acabamentos", "Largura do forro de beiral.", Unit = "m", Min = 0, Max = 3, Order = 36)]
+    [Field("Beiral", "Rufos e acabamentos", "Largura do beiral.", Unit = "m", Min = 0, Max = 3, Order = 36)]
     public double Overhang { get; set; } = 0.6;
     [Field("Pingadeira de beiral", "Rufos e acabamentos", "Chapa de pingadeira ao longo dos beirais.", Order = 37)]
     public bool DripEdge { get; set; } = false;
@@ -339,8 +288,8 @@ public sealed class FlatRoofSettings : ToolSettings
     public double MaxAreaPerDrain { get; set; } = 60;
     [Field("Modelar ralos", "Ralos", "Cria os ralos no modelo.", Order = 23)]
     public bool ModelDrains { get; set; } = true;
-    [Field("Modelar camada de impermeabilização", "Ralos", "Cria a camada sobre a laje.", Order = 24)]
-    public bool ModelLayer { get; set; } = false;
+    [Field("Aplicar camadas no tipo do Revit", "Camadas", "Acrescenta impermeabilização e proteção às camadas do tipo de laje/telhado (cria um tipo derivado).", Order = 30)]
+    public bool ApplyLayersToType { get; set; } = true;
 }
 
 public sealed class ParapetSettings : ToolSettings
@@ -358,23 +307,6 @@ public sealed class ParapetSettings : ToolSettings
 }
 
 // ============================ M7 ============================
-public enum SkylightType { Plana, Domo }
-public enum PenetrationType { Chamine, Duto, Exaustor, Antena, TuboAgua, ArCondicionado, Ventilacao, Cabo }
-
-public sealed class SkylightSettings : ToolSettings
-{
-    [Field("Tipo", "Claraboia", "Plana (vidro) ou domo (acrílico/policarbonato).", Order = 1)]
-    public SkylightType Type { get; set; } = SkylightType.Plana;
-    [Field("Largura", "Claraboia", "Dimensão paralela ao beiral.", Unit = "m", Min = 0.3, Max = 10, Order = 2)]
-    public double Width { get; set; } = 1.0;
-    [Field("Comprimento", "Claraboia", "Dimensão ao longo da inclinação.", Unit = "m", Min = 0.3, Max = 20, Order = 3)]
-    public double Length { get; set; } = 1.2;
-    [Field("Altura do caixilho", "Claraboia", "Altura da moldura acima do telhado.", Unit = "m", Min = 0.05, Max = 0.6, Order = 4)]
-    public double CurbHeight { get; set; } = 0.15;
-    [Field("Recortar telhado", "Claraboia", "Cria a abertura no telhado Revit.", Order = 5)]
-    public bool CutRoof { get; set; } = true;
-}
-
 public sealed class LanternSettings : ToolSettings
 {
     [Field("Comprimento (% da cumeeira)", "Lanternim", "Parte da cumeeira principal ocupada pelo lanternim.", Unit = "%", Min = 10, Max = 100, Order = 1)]
@@ -403,22 +335,6 @@ public sealed class VentilationSettings : ToolSettings
     public double Overhang { get; set; } = 0.6;
 }
 
-public sealed class PenetrationSettings : ToolSettings
-{
-    [Field("Tipo", "Passagem", "Tipo de passagem.", Order = 1)]
-    public PenetrationType Type { get; set; } = PenetrationType.Duto;
-    [Field("Largura / diâmetro", "Passagem", "Para chaminé: largura. Demais: diâmetro.", Unit = "m", Min = 0.01, Max = 3, Order = 2)]
-    public double Size { get; set; } = 0.15;
-    [Field("Profundidade (chaminé)", "Passagem", "Segunda dimensão da chaminé.", Unit = "m", Min = 0.1, Max = 3, Order = 3)]
-    public double Depth { get; set; } = 0.6;
-    [Field("Altura acima do telhado", "Passagem", "Altura da saída acima do ponto mais alto de contato.", Unit = "m", Min = 0.1, Max = 10, Order = 4)]
-    public double HeightAbove { get; set; } = 0.6;
-    [Field("Recortar telhado", "Passagem", "Cria a abertura no telhado.", Order = 5)]
-    public bool CutRoof { get; set; } = true;
-    [Field("Trocar estrutura ao redor", "Passagem", "Considera a passagem como furo ao regenerar a estrutura.", Order = 6)]
-    public bool AffectFraming { get; set; } = true;
-}
-
 // ============================ M8 ============================
 public sealed class SafetySettings : ToolSettings
 {
@@ -436,6 +352,8 @@ public sealed class SafetySettings : ToolSettings
     public double ToeBoard { get; set; } = 0.20;
     [Field("Espaçamento de postes", "Guarda-corpo", "Distância máxima entre postes.", Unit = "m", Min = 0.5, Max = 3, Order = 13)]
     public double GuardPostSpacing { get; set; } = 1.5;
+    [Field("Tipo de guarda-corpo do Revit", "Guarda-corpo", "Tipo de guarda-corpo (família de sistema) usado. Vazio = padrão do projeto.", Choices = "railingTypes", Order = 15)]
+    public string RailingType { get; set; } = "";
     [Field("Guarda-corpo nos beirais/bordas", "Guarda-corpo", "Lados que recebem guarda-corpo.", Order = 14)]
     public SideFilter GuardSides { get; set; } = SideFilter.Todos;
     [Field("Largura da escada", "Escada marinheiro", "Largura interna.", Unit = "m", Min = 0.3, Max = 1, Order = 20)]
@@ -523,8 +441,8 @@ public sealed class GreenRoofSettings : ToolSettings
     public double SubstrateDensity { get; set; } = 1400;
     [Field("Carga admissível", "Telhado verde", "Carga máxima admitida pela estrutura (para alerta).", Unit = "kN/m²", Min = 0.5, Max = 50, Order = 3)]
     public double AllowableLoad { get; set; } = 3.0;
-    [Field("Modelar camadas", "Telhado verde", "Cria as camadas no modelo.", Order = 4)]
-    public bool ModelLayers { get; set; } = true;
+    [Field("Aplicar camadas no tipo do Revit", "Telhado verde", "Acrescenta as camadas do telhado verde ao tipo da laje/telhado (cria um tipo derivado).", Order = 4)]
+    public bool ApplyLayersToType { get; set; } = true;
 }
 
 public sealed class InvertedRoofSettings : ToolSettings
@@ -533,8 +451,8 @@ public sealed class InvertedRoofSettings : ToolSettings
     public string Insulation { get; set; } = "XPS 50mm";
     [Field("Espessura do lastro", "Cobertura invertida", "Brita ou placas.", Unit = "m", Min = 0.02, Max = 0.3, Order = 2)]
     public double BallastThickness { get; set; } = 0.05;
-    [Field("Modelar camadas", "Cobertura invertida", "Cria as camadas no modelo.", Order = 3)]
-    public bool ModelLayers { get; set; } = true;
+    [Field("Aplicar camadas no tipo do Revit", "Cobertura invertida", "Acrescenta isolante e lastro ao tipo da laje (cria um tipo derivado).", Order = 3)]
+    public bool ApplyLayersToType { get; set; } = true;
 }
 
 // ============================ M11/M14/M16 ============================
@@ -568,16 +486,13 @@ public sealed class CoverTemplate
     public string Name { get; set; } = "Novo modelo";
     public string Description { get; set; } = "";
     public string WorkType { get; set; } = "Residencial";
-    public RoofGenSettings RoofGen { get; set; } = new();
     public FramingSettings Framing { get; set; } = new();
     public CoveringSettings Covering { get; set; } = new();
     public DrainageSettings Drainage { get; set; } = new();
     public FlatRoofSettings FlatRoof { get; set; } = new();
     public ParapetSettings Parapet { get; set; } = new();
-    public SkylightSettings Skylight { get; set; } = new();
     public LanternSettings Lantern { get; set; } = new();
     public VentilationSettings Ventilation { get; set; } = new();
-    public PenetrationSettings Penetration { get; set; } = new();
     public SafetySettings Safety { get; set; } = new();
     public PvSettings Pv { get; set; } = new();
     public EquipmentSettings Equipment { get; set; } = new();

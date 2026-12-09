@@ -87,7 +87,7 @@ public static class TemplateEditor
         if (path.StartsWith("Covering.Tile", StringComparison.OrdinalIgnoreCase) || path.StartsWith("Framing.Tile", StringComparison.OrdinalIgnoreCase))
         { t.Covering.Tile = (string)v; t.Framing.Tile = (string)v; }
         if (path.EndsWith(".Overhang", StringComparison.OrdinalIgnoreCase) && v is double ov)
-        { t.Framing.Overhang = ov; t.Covering.Overhang = ov; t.Drainage.Overhang = ov; t.Ventilation.Overhang = ov; t.RoofGen.Overhang = ov; }
+        { t.Framing.Overhang = ov; t.Covering.Overhang = ov; t.Drainage.Overhang = ov; t.Ventilation.Overhang = ov; }
         return true;
     }
 

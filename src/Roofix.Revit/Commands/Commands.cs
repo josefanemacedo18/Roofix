@@ -12,7 +12,6 @@ using Roofix.Core.Geometry;
 using Roofix.Core.Intelligence;
 using Roofix.Core.Model;
 using Roofix.Core.Quantities;
-using Roofix.Core.RoofGen;
 using Roofix.Core.Settings;
 using Roofix.Core.Validation;
 using Roofix.Revit.Infrastructure;
@@ -87,30 +86,49 @@ public abstract class ToolCommand : RoofixCommand
     protected override Result Run(UIApplication app) => Workflow.Run(app, new[] { ToolId });
 }
 
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdEstrutura : ToolCommand { protected override string ToolId => Tools.Estrutura; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdCobertura : ToolCommand { protected override string ToolId => Tools.Cobertura; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdDrenagem : ToolCommand { protected override string ToolId => Tools.Drenagem; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdLaje : ToolCommand { protected override string ToolId => Tools.Laje; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdPlatibanda : ToolCommand { protected override string ToolId => Tools.Platibanda; }
-public sealed class CmdClaraboia : ToolCommand { protected override string ToolId => Tools.Claraboia; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdLanternim : ToolCommand { protected override string ToolId => Tools.Lanternim; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdVentilacao : ToolCommand { protected override string ToolId => Tools.Ventilacao; }
-public sealed class CmdPassagens : ToolCommand { protected override string ToolId => Tools.Passagens; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdLinhaDeVida : ToolCommand { protected override string ToolId => Tools.LinhaDeVida; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdAncoragens : ToolCommand { protected override string ToolId => Tools.Ancoragens; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdGuardaCorpo : ToolCommand { protected override string ToolId => Tools.GuardaCorpo; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdEscada : ToolCommand { protected override string ToolId => Tools.Escada; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdAlcapao : ToolCommand { protected override string ToolId => Tools.Alcapao; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdPassarela : ToolCommand { protected override string ToolId => Tools.Passarela; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdFotovoltaico : ToolCommand { protected override string ToolId => Tools.Fotovoltaico; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdCaixaDagua : ToolCommand { protected override string ToolId => Tools.CaixaDagua; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdArCondicionado : ToolCommand { protected override string ToolId => Tools.ArCondicionado; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdMastro : ToolCommand { protected override string ToolId => Tools.Mastro; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdSpda : ToolCommand { protected override string ToolId => Tools.Spda; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdTelhadoVerde : ToolCommand { protected override string ToolId => Tools.TelhadoVerde; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdInvertida : ToolCommand { protected override string ToolId => Tools.Invertida; }
 
 /// <summary>Gerar tudo: assistente com modelo pronto + comando em português + conjunto de ferramentas.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdGerarTudo : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -129,173 +147,6 @@ public sealed class CmdGerarTudo : RoofixCommand
     }
 }
 
-/// <summary>M1 — Gera telhados nativos a partir de paredes ou linhas.</summary>
-public sealed class CmdGerarTelhado : RoofixCommand
-{
-    sealed class LineFilter : ISelectionFilter
-    {
-        public bool AllowElement(Element e) => e is Wall || e is CurveElement || e is ImportInstance;
-        public bool AllowReference(Reference r, XYZ p) => true;
-    }
-
-    protected override Result Run(UIApplication app)
-    {
-        var uidoc = app.ActiveUIDocument;
-        var doc = uidoc.Document;
-        var sel = uidoc.Selection.GetElementIds().Select(doc.GetElement).Where(e => e is Wall || e is CurveElement).ToList();
-        if (sel.Count == 0)
-        {
-            var refs = uidoc.Selection.PickObjects(ObjectType.Element, new LineFilter(), "Roofix: selecione as paredes externas ou as linhas do contorno e clique em Concluir");
-            sel = refs.Select(r => doc.GetElement(r)).Where(e => e != null).ToList();
-        }
-        var segs = new List<(Vec2 A, Vec2 B)>();
-        Level wallLevel = null;
-        double wallTop = double.NaN;
-        bool anyWall = false;
-        // centro aproximado do contorno (para saber o lado externo de paredes curvas)
-        var mids = sel.Select(e => (e.Location as LocationCurve)?.Curve ?? (e as CurveElement)?.GeometryCurve).Where(c => c != null).Select(c => c.Evaluate(0.5, true)).ToList();
-        var center = mids.Count == 0 ? XYZ.Zero : new XYZ(mids.Average(p => p.X), mids.Average(p => p.Y), 0);
-        foreach (var e in sel)
-        {
-            Curve c = null;
-            if (e is Wall w && w.Location is LocationCurve lc)
-            {
-                anyWall = true;
-                c = lc.Curve;
-                var lv = doc.GetElement(w.LevelId) as Level;
-                if (wallLevel == null || (lv != null && lv.ProjectElevation < wallLevel.ProjectElevation)) wallLevel = lv ?? wallLevel;
-                var bb = w.get_BoundingBox(null);
-                if (bb != null) wallTop = double.IsNaN(wallTop) ? bb.Max.Z : Math.Max(wallTop, bb.Max.Z);
-                // linha de locação → face externa (meia espessura para fora)
-                var half = w.Width / 2;
-                if (c is Line)
-                {
-                    var o = w.Orientation; // lado externo segundo o Revit (respeita 'inverter')
-                    c = c.CreateTransformed(Transform.CreateTranslation(new XYZ(o.X, o.Y, 0) * half));
-                }
-                else
-                {
-                    try
-                    {
-                        var a = c.CreateOffset(half, XYZ.BasisZ);
-                        var b = c.CreateOffset(-half, XYZ.BasisZ);
-                        double da = a.Evaluate(0.5, true).DistanceTo(center), db = b.Evaluate(0.5, true).DistanceTo(center);
-                        c = da >= db ? a : b;
-                    }
-                    catch { }
-                }
-            }
-            else if (e is CurveElement ce) c = ce.GeometryCurve;
-            if (c == null) continue;
-            if (c is Line) segs.Add((Conv.V2(c.GetEndPoint(0)), Conv.V2(c.GetEndPoint(1))));
-            else
-            {
-                var pts = c.Tessellate();
-                for (int i = 0; i + 1 < pts.Count; i++) segs.Add((Conv.V2(pts[i]), Conv.V2(pts[i + 1])));
-            }
-        }
-        if (segs.Count < 3) { TaskDialog.Show("Roofix", "Selecione ao menos três paredes ou linhas formando um contorno fechado."); return Result.Cancelled; }
-        var outline = RoofGenerator.ChainLoop(segs);
-        if (outline == null || outline.Count < 3) { TaskDialog.Show("Roofix", "As paredes/linhas não formam um contorno fechado. Verifique cantos abertos (tolerância de 10 cm)."); return Result.Cancelled; }
-
-        var pd = Storage.Load(doc);
-        var tpl = Storage.Template(pd);
-        var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
-        if (levels.Count == 0) { TaskDialog.Show("Roofix", "O projeto não tem níveis."); return Result.Cancelled; }
-        var defLevel = uidoc.ActiveView.GenLevel ?? wallLevel ?? levels[0];
-        if (anyWall && !double.IsNaN(wallTop))
-        {
-            // nível mais alto abaixo do topo das paredes; base do telhado no topo das paredes
-            defLevel = levels.Where(l => l.ProjectElevation <= wallTop + 0.01).LastOrDefault() ?? wallLevel ?? defLevel;
-            tpl.RoofGen.Level = defLevel.Name;
-            tpl.RoofGen.BaseOffset = Math.Round(Conv.ToM(wallTop - defLevel.ProjectElevation), 3);
-            tpl.RoofGen.LinesAre = LinesMeaning.FaceExternaDaParede;
-        }
-        else if (string.IsNullOrEmpty(tpl.RoofGen.Level) || levels.All(l => l.Name != tpl.RoofGen.Level)) tpl.RoofGen.Level = defLevel.Name;
-        var types = new FilteredElementCollector(doc).OfClass(typeof(RoofType)).Cast<RoofType>().ToList();
-        if (types.Count == 0) { TaskDialog.Show("Roofix", "O projeto não tem tipos de telhado. Carregue um modelo com telhados básicos."); return Result.Cancelled; }
-        if (string.IsNullOrEmpty(tpl.RoofGen.RoofType) || types.All(t => t.Name != tpl.RoofGen.RoofType))
-            tpl.RoofGen.RoofType = (doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.RoofType)) as RoofType ?? types[0]).Name;
-
-        double minSlope = Session.Catalog.Tile(tpl.Covering.Tile)?.MinSlopePct ?? 0;
-        GenResult last = null;
-        PreviewData Compute(CoverTemplate t)
-        {
-            var lv = levels.FirstOrDefault(l => l.Name == t.RoofGen.Level) ?? defLevel;
-            double z0 = Conv.ToM(lv.ProjectElevation) + t.RoofGen.BaseOffset;
-            last = RoofGenerator.Generate(outline, t.RoofGen, minSlope);
-            var data = new PreviewData();
-            for (int i = 0; i < outline.Count; i++) data.Lines.Add((outline[i].ToVec3(z0), outline[(i + 1) % outline.Count].ToVec3(z0)));
-            foreach (var s in last.Roofs)
-            {
-                var fp = s.Footprint;
-                var z = Conv.ToM(lv.ProjectElevation) + s.BaseOffset;
-                for (int i = 0; i < fp.Count; i++) data.Lines.Add((fp[i].ToVec3(z), fp[(i + 1) % fp.Count].ToVec3(z)));
-            }
-            var shown = new GenResult { Tool = "Gerar telhado" };
-            shown.Issues.AddRange(last.Issues);
-            foreach (var kv in last.Summary) shown.Summary[kv.Key] = kv.Value;
-            foreach (var e in last.Elements) shown.Add(Shift(e, z0));
-            data.Results.Add(shown);
-            return data;
-        }
-        var win = new ToolWindow("Gerar telhado", "Cria telhados nativos do Revit (por perímetro ou extrusão) a partir do contorno selecionado. Depois aplique Estrutura, Telhamento e Calhas sobre eles.",
-            tpl, new[] { "RoofGen" }, Compute, Workflow.Choices(doc), null, "Criar telhado");
-        if (Theme.ShowModal(win, app.MainWindowHandle) != true || last == null) return Result.Cancelled;
-        var cover = win.Cover;
-        var level = levels.FirstOrDefault(l => l.Name == cover.RoofGen.Level) ?? defLevel;
-        var type = types.FirstOrDefault(t => t.Name == cover.RoofGen.RoofType) ?? types[0];
-        double zBase = Conv.ToM(level.ProjectElevation) + cover.RoofGen.BaseOffset;
-
-        var rep = new ApplyReport();
-        using var tg = new TransactionGroup(doc, "Roofix: gerar telhado");
-        tg.Start();
-        List<ElementId> created;
-        using (var t = new Transaction(doc, "Roofix: telhado"))
-        {
-            WarningSwallower.Attach(t);
-            t.Start();
-            created = NativeCreator.CreateRoofs(doc, last, level, type, rep);
-            if (created.Count == 0) { t.RollBack(); tg.RollBack(); TaskDialog.Show("Roofix", "O Revit não conseguiu criar o telhado.\n" + string.Join("\n", rep.Messages)); return Result.Failed; }
-            pd.TemplateJson = cover.ToJson();
-            Storage.Save(doc, pd);
-            if (t.Commit() != TransactionStatus.Committed) { tg.RollBack(); TaskDialog.Show("Roofix", "O Revit não aceitou o telhado gerado. Verifique o contorno e a inclinação."); return Result.Failed; }
-        }
-        if (last.Elements.Count > 0)
-        {
-            using var t2 = new Transaction(doc, "Roofix: vidros");
-            WarningSwallower.Attach(t2);
-            t2.Start();
-            SharedParams.Ensure(doc);
-            var host = doc.GetElement(created[0]);
-            var shifted = new GenResult { Tool = "Gerar telhado", RoofKey = host.UniqueId };
-            foreach (var e in last.Elements) shifted.Add(Shift(e, zBase));
-            var lot = new LotRecord { Tool = "Gerar telhado", RoofId = host.UniqueId, RoofName = host.Name, TemplateJson = cover.ToJson() };
-            var r2 = LotService.Apply(doc, pd, lot, shifted, host, new ShapeFactory(doc, Session.Catalog));
-            rep.Created += r2.Created; rep.Failed += r2.Failed;
-            Storage.Save(doc, pd);
-            t2.Commit();
-        }
-        tg.Assimilate();
-        uidoc.Selection.SetElementIds(created);
-        Workflow.ShowReport("Gerar telhado", rep, new List<GenResult> { last });
-        return Result.Succeeded;
-    }
-
-    static GenElement Shift(GenElement e, double dz)
-    {
-        if (!e.Data.TryGetValue("RelativoAoNivel", out var v) || v != "1") return e;
-        var c = ResultStore.Clone(e);
-        var d = new Vec3(0, 0, dz);
-        if (c.Polygon != null) c.Polygon = c.Polygon.Select(p => p + d).ToList();
-        if (c.PolygonHoles != null) c.PolygonHoles = c.PolygonHoles.Select(h => h.Select(p => p + d).ToList()).ToList();
-        c.Start += d; c.End += d; c.Center += d;
-        c.Data.Remove("RelativoAoNivel");
-        return c;
-    }
-
-}
-
 static class TakeoffJson
 {
     static readonly JsonSerializerOptions O = new()
@@ -308,6 +159,7 @@ static class TakeoffJson
 }
 
 /// <summary>Quantitativos, custos, romaneio, plano de corte, etapas e exportação.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdQuantitativos : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -360,6 +212,7 @@ public sealed class CmdQuantitativos : RoofixCommand
 }
 
 /// <summary>Validação: regras técnicas, NR-35, completude, regras do escritório e checklist.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdValidar : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -420,6 +273,7 @@ public sealed class CmdValidar : RoofixCommand
 }
 
 /// <summary>Gerenciador de lotes.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdLotes : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -502,6 +356,7 @@ public sealed class CmdLotes : RoofixCommand
 }
 
 /// <summary>Regenera todos os lotes do(s) telhado(s) selecionado(s) (ou do projeto).</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdRegenerar : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -534,6 +389,7 @@ public sealed class CmdRegenerar : RoofixCommand
 }
 
 /// <summary>Sugere alternativas de estrutura mais econômicas e aplica a escolhida.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdOtimizar : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -570,6 +426,7 @@ sealed class WaitCursor : IDisposable
 }
 
 /// <summary>Configurações do projeto e modelos de cobertura.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdConfiguracoes : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -588,6 +445,7 @@ public sealed class CmdConfiguracoes : RoofixCommand
 }
 
 /// <summary>Abre o catálogo (perfis, telhas, preços…) para edição e recarrega.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdCatalogo : RoofixCommand
 {
     protected override bool NeedsProject => false;
@@ -621,6 +479,7 @@ public sealed class CmdCatalogo : RoofixCommand
 }
 
 /// <summary>Colore as peças pela utilização estrutural na vista ativa (ou limpa).</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdColorir : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -669,6 +528,7 @@ public sealed class CmdColorir : RoofixCommand
 }
 
 /// <summary>Trava/destrava os elementos selecionados contra regeneração.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdTravar : RoofixCommand
 {
     protected override Result Run(UIApplication app)
@@ -699,6 +559,7 @@ public sealed class CmdTravar : RoofixCommand
 }
 
 /// <summary>Mostra/oculta o painel Roofix.</summary>
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdPainel : RoofixCommand
 {
     protected override bool NeedsProject => false;
@@ -711,6 +572,7 @@ public sealed class CmdPainel : RoofixCommand
     }
 }
 
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdSobre : RoofixCommand
 {
     protected override bool NeedsProject => false;

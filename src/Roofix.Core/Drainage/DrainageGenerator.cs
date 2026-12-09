@@ -155,22 +155,9 @@ public static class DrainageGenerator
                 }
                 return zTop - s.SlopePct / 100 * best;
             }
-            var prof = Hydraulics.GutterProfile(g);
-            for (int k = 0; k + 1 < breaks.Count; k++)
-            {
-                var t0 = breaks[k]; var t1 = breaks[k + 1];
-                if (t1 - t0 < 0.01) continue;
-                var (a, outA) = PointAt(m, run, t0 + 1e-6);
-                var (b, outB) = PointAt(m, run, t1 - 1e-6);
-                var outward = (outA + outB).Normalize();
-                var off = outward * (g.WidthM / 2 - 0.03);
-                var A = (a + off).WithZ(ZAt(t0)); var B = (b + off).WithZ(ZAt(t1));
-                // orienta para que o perfil fique com o lado aberto para cima
-                var el = Gen.Bar($"CALHA-{runIdx}-{k}", Cat.Calha, "Calha", g.Name, A, B, Vec3.UnitZ, prof, MaterialFor(g.Material));
-                el.Stage = 7; el.Group = runIdx;
-                el.Data["Declividade"] = $"{s.SlopePct:0.0}%";
-                r.Add(el);
-            }
+            // a calha é criada pela ferramenta nativa do Revit (Telhado › Calha) ao longo do beiral
+            var gpts = run.Pts.ToList(); if (run.Closed && gpts.Count > 2) gpts.Add(gpts[0]);
+            r.Gutters.Add(gpts);
             gutterLen += run.Length;
             // condutores
             foreach (var t in ts)
@@ -239,49 +226,6 @@ public static class DrainageGenerator
                 r.Add(el);
             }
             r.Item("Rufos", "Rufo", "m", len * 1.05, "Rufo", "Rufo");
-        }
-        var edgesFascia = m.Edges.Where(e => e.Type is EdgeType.Beiral or EdgeType.Empena).ToList();
-        if (s.Fascia)
-        {
-            var fp = cat.Profile(s.FasciaProfile);
-            double len = edgesFascia.Sum(e => e.Length);
-            r.Item("Acabamentos", "Testeira", "m", len * 1.05, "Testeira", "Testeira");
-            if (fp != null)
-            {
-                int k = 0;
-                foreach (var e in edgesFascia)
-                {
-                    var outward = RoofGeometryHelpers.OutwardOf(m, e);
-                    var axis = (e.B - e.A).Normalize();
-                    var up = Gen.UpFor(axis, Vec3.UnitZ);
-                    var shift = outward * (fp.B / 2) - up * (fp.H / 2) + Vec3.UnitZ * 0;
-                    var el = new GenElement
-                    {
-                        Key = $"TESTEIRA-{++k}", Category = Cat.Acabamento, Role = "Testeira", Name = $"Testeira {fp.Name}", Kind = ShapeKind.Member,
-                        Profile = fp.Name, Start = e.A + shift, End = e.B + shift, Up = up, LengthM = e.Length, MaterialName = Structure.FramingGenerator.MaterialName(fp), Stage = 8
-                    };
-                    r.Add(el);
-                }
-            }
-        }
-        if (s.Soffit)
-        {
-            var inner = RoofGeometryHelpers.InnerFootprint(m, s.Overhang);
-            var soffitArea = Math.Max(0, m.FootprintArea - inner.Sum(Poly2.Area));
-            r.Item("Acabamentos", "Forro de beiral", "m²", soffitArea * 1.05, "Forro de beiral", "Forro de beiral");
-            if (soffitArea > 0.01 && m.Footprint.Count == inner.Count && m.EdgesOf(EdgeType.Beiral).Any())
-            {
-                var z = m.EdgesOf(EdgeType.Beiral).Min(e => e.A.Z) - (cat.Profile(s.FasciaProfile)?.H ?? 0.15);
-                for (int i = 0; i < m.Footprint.Count; i++)
-                {
-                    var outer = Poly2.EnsureCcw(m.Footprint[i]).Select(v => v.ToVec3(z)).ToList();
-                    var hole = inner[i].Select(v => v.ToVec3(z)).ToList();
-                    var el = Gen.Slab($"FORRO-BEIRAL-{i}", Cat.Acabamento, "Forro de beiral", "Forro de beiral", outer, -Vec3.UnitZ, 0.01, "Roofix Forro", new() { hole });
-                    el.AreaM2 = soffitArea; el.Stage = 8;
-                    r.Add(el);
-                }
-            }
-            r.Summary["Forro de beiral"] = $"{soffitArea:0.00} m²";
         }
         if (s.DripEdge) r.Item("Acabamentos", "Pingadeira", "m", m.LengthOf(EdgeType.Beiral) * 1.05, "Pingadeira", "Rufo");
 

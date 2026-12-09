@@ -108,7 +108,6 @@ public sealed class App : IExternalApplication
 
         var p1 = app.CreateRibbonPanel(tab, "Início");
         p1.AddItem(B<CmdGerarTudo>("Gerar\ntudo", "Gera a cobertura completa com um clique: estrutura, telhamento, calhas, ventilação e segurança, a partir de um modelo pronto ou de um comando em português.", "★", brown));
-        p1.AddItem(B<CmdGerarTelhado>("Gerar\ntelhado", "Cria telhados nativos (1, 2, 4 águas, mansarda, shed, curvo) a partir de paredes ou linhas.", "⌂", brown));
 
         var p2 = app.CreateRibbonPanel(tab, "Estrutura");
         p2.AddItem(T<CmdEstrutura>(Tools.Estrutura, "▲", wood));
@@ -117,8 +116,7 @@ public sealed class App : IExternalApplication
         var p3 = app.CreateRibbonPanel(tab, "Cobertura");
         p3.AddItem(T<CmdCobertura>(Tools.Cobertura, "≋", tile));
         p3.AddItem(T<CmdDrenagem>(Tools.Drenagem, "⌄", water));
-        p3.AddStackedItems(T<CmdLanternim>(Tools.Lanternim, "⌂", open), T<CmdVentilacao>(Tools.Ventilacao, "~", open), T<CmdPassagens>(Tools.Passagens, "○", open));
-        p3.AddItem(T<CmdClaraboia>(Tools.Claraboia, "□", open));
+        p3.AddStackedItems(T<CmdLanternim>(Tools.Lanternim, "⌂", open), T<CmdVentilacao>(Tools.Ventilacao, "~", open));
 
         var p4 = app.CreateRibbonPanel(tab, "Laje");
         p4.AddItem(T<CmdLaje>(Tools.Laje, "▭", slab));

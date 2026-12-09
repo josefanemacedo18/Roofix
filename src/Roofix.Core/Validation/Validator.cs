@@ -85,8 +85,8 @@ public static class Validator
         if (m.Planes.Any(p => p.IsFlat) && !tools.Contains("Laje")) issues.Add(Issue.Warn("VAL_SEM_IMPERM", "Laje plana sem impermeabilização/caimento gerados."));
         if (m.MaxZ - m.GroundElevation > 2.0 && !tools.Overlaps(new[] { "Linha de vida", "Pontos de ancoragem", "Guarda-corpo" }))
             issues.Add(Issue.Warn("VAL_NR35", "Cobertura acima de 2 m sem linha de vida, ancoragens ou guarda-corpo (NR-35).", "Use Segurança › Linha de vida."));
-        if (sloped && !tools.Contains("Ventilação") && !string.IsNullOrEmpty(tpl.Covering.Ceiling))
-            issues.Add(Issue.Info("VAL_VENTILACAO", "Ático com forro e sem ventilação dimensionada."));
+        if (sloped && !tools.Contains("Ventilação"))
+            issues.Add(Issue.Info("VAL_VENTILACAO", "Ático sem ventilação dimensionada.", "Use Cobertura › Ventilação."));
         // 4. conflitos simples
         var openings = results.SelectMany(r => r.Openings).ToList();
         foreach (var pv in all.Where(e => e.Role == "Módulo fotovoltaico"))
@@ -176,7 +176,7 @@ public static class Validator
         {
             A("SPDA (captação e descidas)", tools.Contains("SPDA"));
             A("Contraventamento", roles.Contains(Role.Contraventamento));
-            A("Iluminação/ventilação zenital", tools.Overlaps(new[] { "Claraboia", "Lanternim" }));
+            A("Iluminação/ventilação zenital", (tools.Contains("Lanternim") || m.Openings.Count > 0));
             Mn("Verificação de vento (NBR 6123) com projetista", "Informe a sucção em Estrutura › Cargas.");
             Mn("Plano de içamento aprovado");
         }

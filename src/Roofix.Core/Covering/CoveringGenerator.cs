@@ -47,8 +47,7 @@ public static class RoofGeometryHelpers
 /// <summary>Telhamento, peças especiais, subcobertura, isolantes, deck e forro.</summary>
 public static class CoveringGenerator
 {
-    /// <param name="ceilingZ">Cota do forro calculada pela estrutura (banzo inferior/frechal). NaN = usar padrão.</param>
-    public static GenResult Generate(RoofModel m, CoveringSettings s, Catalog.Catalog cat, double ceilingZ = double.NaN)
+    public static GenResult Generate(RoofModel m, CoveringSettings s, Catalog.Catalog cat)
     {
         var r = new GenResult { Tool = "Cobertura", RoofKey = m.RoofKey };
         var tile = cat.Tile(s.Tile);
@@ -107,42 +106,28 @@ public static class CoveringGenerator
         }
 
         var inner = RoofGeometryHelpers.InnerFootprint(m, s.Overhang);
-        var ceilingArea = inner.Sum(Poly2.Area);
-        var ceiling = cat.Layer(s.Ceiling);
+        var innerArea = inner.Sum(Poly2.Area);
         var insulation = cat.Layer(s.Insulation);
         if (insulation != null)
         {
-            var a = ceiling != null ? ceilingArea : area;
+            var a = innerArea > 0 ? innerArea : area;
             r.Item("Camadas", insulation.Name, "m²", a * (1 + insulation.OverlapPct / 100), insulation.Name);
             r.Item("Camadas", "Isolante (montagem)", "m²", a, "", "Isolante");
         }
         var acoustic = cat.Layer(s.Acoustic);
         if (acoustic != null) r.Item("Camadas", acoustic.Name, "m²", area * (1 + acoustic.OverlapPct / 100), acoustic.Name, null);
 
-        if (ceiling != null && ceilingArea > 0)
+        // aberturas existentes no telhado (claraboias, chaminés, passagens modeladas no Revit): arremate
+        if (s.OpeningFlashings)
         {
-            r.Item("Forro", ceiling.Name, "m²", ceilingArea * (1 + ceiling.OverlapPct / 100), ceiling.Name);
-            r.Item("Forro", "Forro (montagem)", "m²", ceilingArea, "", "Forro");
-            r.Item("Forro", "Estrutura de forro", "m", ceilingArea / s.CeilingFramingSpacing * 1.05, "Estrutura de forro");
-            double z = s.CeilingAt switch
+            var existing = m.Openings.Where(o => o.LocalPolygon != null && o.LocalPolygon.Count >= 3).ToList();
+            if (existing.Count > 0)
             {
-                CeilingLevel.Personalizado => m.LevelElevation + s.CeilingCustomHeight,
-                _ => double.IsNaN(ceilingZ) ? m.MinZ - 0.3 : ceilingZ
-            };
-            if (s.CeilingAt == CeilingLevel.BanzoInferior && double.IsNaN(ceilingZ))
-                r.Issues.Add(Issue.Info("FORRO_COTA", "Sem estrutura gerada: forro posicionado 30 cm abaixo do beiral mais baixo.", "Gere a estrutura antes ou use cota personalizada."));
-            if (s.ModelCeiling)
-            {
-                int i = 0;
-                foreach (var poly in inner)
-                {
-                    var el = Gen.Slab($"FORRO-{++i}", Cat.Forro, "Forro", $"Forro {ceiling.Name}", poly.Select(v => v.ToVec3(z)).ToList(), -Vec3.UnitZ,
-                        Math.Max(ceiling.ThicknessM, 0.005), "Roofix Forro");
-                    el.AreaM2 = Poly2.Area(poly); el.Stage = 8;
-                    r.Add(el);
-                }
+                var per = existing.Sum(o => Poly2.Perimeter(o.LocalPolygon));
+                r.Item("Aberturas", "Rufo de passagem", "m", per * 1.1 + 0.2 * existing.Count, "Rufo de passagem", "Rufo");
+                r.Item("Aberturas", "Selante", "un", Math.Ceiling(per / 6) + existing.Count);
+                r.Summary["Aberturas arrematadas"] = $"{existing.Count} ({per:0.0} m de rufo)";
             }
-            r.Summary["Área de forro"] = $"{ceilingArea:0.00} m²";
         }
 
         // peças de cumeeira modeladas
@@ -161,17 +146,6 @@ public static class CoveringGenerator
                 r.Add(el);
             }
         }
-        if (s.ModelTileLayer)
-        {
-            foreach (var p in sloped)
-            {
-                var el = Gen.Slab($"COB-CAMADA-{p.Id}", Cat.Cobertura, "Camada de telha", $"Telhas {tile.Name}", p.Outer.ToList(), p.Normal, Math.Max(tile.ThicknessM, 0.005),
-                    "Roofix Telha", p.Holes.Count > 0 ? p.Holes : null);
-                el.AreaM2 = p.Area; el.PlaneId = p.Id; el.Stage = 6;
-                r.Add(el);
-            }
-        }
-
         r.Summary["Área de telhado"] = $"{area:0.00} m²";
         r.Summary["Telha"] = $"{tile.Name}: {area * tile.UnitsPerM2 * waste:0} {tile.Unit}";
         r.Summary["Cumeeira + espigão"] = $"{ridgeLen + hipLen:0.00} m";

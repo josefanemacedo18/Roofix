@@ -128,10 +128,6 @@ public static class CommandParser
         }
         var rain = Number(t, @"(chuva|intensidade)", @"(mm/h)?");
         if (rain is >= 50 and <= 400) { S("Drainage.RainIntensity", Inv(rain.Value), $"chuva {rain:0} mm/h"); S("FlatRoof.RainIntensity", Inv(rain.Value), ""); c.Understood.RemoveAt(c.Understood.Count - 1); }
-        if (Has(t, "sem forro")) S("Covering.Ceiling", "", "sem forro");
-        else if (Has(t, "forro de pvc", "forro pvc")) S("Covering.Ceiling", "Forro de PVC 8mm", "forro de PVC");
-        else if (Has(t, "forro de gesso", "forro gesso")) S("Covering.Ceiling", "Forro de gesso 12,5mm", "forro de gesso");
-        else if (Has(t, "lambri", "forro de madeira")) S("Covering.Ceiling", "Forro de madeira (lambri) 10mm", "forro de madeira");
         if (Has(t, "la de vidro")) S("Covering.Insulation", "Lã de vidro 50mm", "isolante lã de vidro");
         if (Has(t, "la de rocha")) S("Covering.Insulation", "Lã de rocha 50mm", "isolante lã de rocha");
         var spdaLevel = Regex.Match(t, @"(spda|para-?raios?)[^ivx]{0,20}nivel\s*(iv|iii|ii|i)\b");
@@ -139,8 +135,8 @@ public static class CommandParser
 
         // ferramentas
         if (Has(t, "estrutura", "madeiramento", "tesoura", "trelica", "tercas")) T(Engine.Tools.Estrutura);
-        if (Has(t, "telhamento", "telhas", "telha ", "cumeeira", "forro", "manta")) T(Engine.Tools.Cobertura);
-        if (Has(t, "rufo", "condutor", "drenagem", "testeira")) T(Engine.Tools.Drenagem);
+        if (Has(t, "telhamento", "telhas", "telha ", "cumeeira", "manta")) T(Engine.Tools.Cobertura);
+        if (Has(t, "rufo", "condutor", "drenagem", "calha")) T(Engine.Tools.Drenagem);
         if (Has(t, "impermeabiliza", "laje")) T(Engine.Tools.Laje);
         if (Has(t, "platibanda")) T(Engine.Tools.Platibanda);
         if (Has(t, "lanternim")) T(Engine.Tools.Lanternim);
@@ -152,8 +148,6 @@ public static class CommandParser
         if (Has(t, "telhado verde", "jardim", "vegetacao")) T(Engine.Tools.TelhadoVerde);
         if (Has(t, "invertida")) T(Engine.Tools.Invertida);
         // ferramentas que pedem pontos
-        if (Has(t, "claraboia", "domo")) T(Engine.Tools.Claraboia);
-        if (Has(t, "chamine", "duto", "exaustor", "passagem")) T(Engine.Tools.Passagens);
         if (Has(t, "escada")) T(Engine.Tools.Escada);
         if (Has(t, "alcapao")) T(Engine.Tools.Alcapao);
         if (Has(t, "caixa d'agua", "caixa dagua", "reservatorio")) T(Engine.Tools.CaixaDagua);
