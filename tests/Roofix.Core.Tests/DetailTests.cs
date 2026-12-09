@@ -90,4 +90,26 @@ public class DetailTests
         Assert.Single(d.Dims);
         Assert.Contains("<svg", DetailSvg.Render(d));
     }
+
+    [Fact]
+    public void Norm_checks_flag_low_slope_short_eave_thin_downpipe_and_flat_gutter()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable(slope: 0.20));
+        var t = new Roofix.Core.Settings.CoverTemplate();
+        t.Covering.Tile = Cat.Tiles.First(x => x.Family == TileFamily.Ceramica).Name;
+        t.Covering.Underlay = "";
+        t.Framing.Overhang = 0.3;
+        t.Drainage.SlopePct = 0.2;
+        t.Drainage.Downpipe = "Condutor PVC Ø75";
+        var dr = new Roofix.Core.Generation.GenResult { Tool = "Drenagem" };
+        var issues = Roofix.Core.Validation.Validator.Practices(m, new[] { dr }, t, Cat, new HashSet<string> { "Drenagem" });
+        var codes = issues.Select(i => i.Code).ToList();
+        Assert.Contains("NORMA_CERAMICA_30", codes);
+        Assert.Contains("NORMA_BEIRAL_50", codes);
+        Assert.Contains("NORMA_SUBCOBERTURA", codes);
+        Assert.Contains("NORMA_CALHA_CAIMENTO", codes);
+        Assert.DoesNotContain("NORMA_CONDUTOR_70", codes); // Ø75 atende
+        t.Drainage.Downpipe = "Condutor PVC quadrado 6,5×6,5"; // seção equivalente a Ø73: atende pela área
+        Assert.DoesNotContain(Roofix.Core.Validation.Validator.Practices(m, new[] { dr }, t, Cat, new HashSet<string> { "Drenagem" }), i => i.Code == "NORMA_CONDUTOR_70");
+    }
 }

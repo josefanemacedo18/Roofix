@@ -100,9 +100,55 @@ public static class Validator
             if (kv.Value > cons + 0.05 && tools.Contains("Estrutura"))
                 issues.Add(Issue.Warn("VAL_CARGA_EXTRA", $"Água {kv.Key}: carga de equipamentos/camadas {kv.Value:0.00} kN/m² não considerada na estrutura.", "Regenere a estrutura (o Roofix inclui a carga automaticamente)."));
         }
-        // 6. regras do escritório
+        // 6. normas e boas práticas (telhado cerâmico, beiral, subcobertura, ventilação, calhas e condutores)
+        issues.AddRange(Practices(m, results, tpl, cat, tools));
+        // 7. regras do escritório
         if (!string.IsNullOrWhiteSpace(officeRules)) issues.AddRange(EvaluateRules(officeRules, Metrics(m, results, takeoff)));
         return issues;
+    }
+
+    /// <summary>
+    /// Verificações de norma e de boa prática:
+    /// telha cerâmica com inclinação mínima de 30% (fabricantes/NBR 15310), beiral de pelo menos 50 cm protegendo as fachadas,
+    /// subcobertura em telhados cerâmicos, ventilação do ático com manta não respirável, calha com caimento mínimo de 0,5%
+    /// e condutor vertical com diâmetro mínimo de 70 mm (NBR 10844).
+    /// </summary>
+    public static List<Issue> Practices(RoofModel m, IReadOnlyList<GenResult> results, CoverTemplate tpl, Catalog.Catalog cat, ISet<string> tools)
+    {
+        var l = new List<Issue>();
+        bool sloped = m.Planes.Any(p => !p.IsFlat);
+        if (!sloped) return l;
+        var tile = cat.Tile(tpl.Covering.Tile);
+        bool ceramic = tile != null && tile.Family is Catalog.TileFamily.Ceramica or Catalog.TileFamily.Concreto;
+        var minSlope = m.Planes.Where(p => !p.IsFlat).Min(p => p.SlopePercent);
+        if (ceramic && minSlope < 30 - 0.5 && tile.MinSlopePct < 30)
+            l.Add(Issue.Warn("NORMA_CERAMICA_30", $"Telha {tile.Name} com {minSlope:0}% de inclinação: o usual para telhas cerâmicas e de concreto é no mínimo 30%.",
+                "Confira o mínimo do fabricante; abaixo dele, use subcobertura e aumente o recobrimento."));
+        // beiral
+        bool hasEave = m.EdgesOf(EdgeType.Beiral).Any();
+        var ov = tpl.Framing.Overhang;
+        if (hasEave && ov < 0.50 - 1e-6)
+            l.Add(Issue.Warn("NORMA_BEIRAL_50", $"Beiral de {ov * 100:0} cm: abaixo de 50 cm as fachadas ficam pouco protegidas da chuva.",
+                tools.Contains("Drenagem") ? "Mantenha a calha e use pingadeira." : "Aumente o beiral ou preveja calha e pingadeira.", "set:Framing.Overhang=0.6"));
+        // subcobertura
+        if (ceramic && string.IsNullOrWhiteSpace(tpl.Covering.Underlay))
+            l.Add(Issue.Info("NORMA_SUBCOBERTURA", "Telhado cerâmico sem subcobertura: com vento e chuva forte a água pode passar entre as telhas.",
+                "Use manta de subcobertura sobre os caibros com contrarripa (Telhas › Subcobertura)."));
+        // ventilação do ático
+        var und = tpl.Covering.Underlay ?? "";
+        if (!tools.Contains("Ventilação") && und.Contains("aluminizada", StringComparison.OrdinalIgnoreCase))
+            l.Add(Issue.Warn("NORMA_VENTILACAO", "Manta aluminizada (não respirável) sem ventilação do ático dimensionada: risco de condensação sob a manta.",
+                "Use Telhado › Ventilação: entrada de ar no beiral e saída na cumeeira (ventilação cruzada)."));
+        // calhas e condutores (NBR 10844)
+        if (tools.Contains("Drenagem"))
+        {
+            if (tpl.Drainage.SlopePct < 0.5 - 1e-9)
+                l.Add(Issue.Warn("NORMA_CALHA_CAIMENTO", $"Calha com {tpl.Drainage.SlopePct:0.0#}% de caimento: a NBR 10844 pede no mínimo 0,5%.", null, "set:Drainage.SlopePct=0.5"));
+            var dp = cat.Downpipe(tpl.Drainage.Downpipe);
+            if (dp != null && (dp.IsRound ? dp.DiameterM : Math.Min(dp.DiameterM, dp.DepthM)) < 0.070 - 1e-6 && dp.SectionCm2 < Math.PI * 3.5 * 3.5)
+                l.Add(Issue.Error("NORMA_CONDUTOR_70", $"{dp.Name}: a NBR 10844 pede condutor vertical com diâmetro interno mínimo de 70 mm.", "Escolha um condutor de Ø75 mm ou maior."));
+        }
+        return l;
     }
 
     /// <summary>
