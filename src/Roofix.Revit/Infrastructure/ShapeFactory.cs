@@ -20,6 +20,7 @@ public sealed class ShapeFactory
     public ShapeFactory(Document doc, CoreCatalog cat)
     {
         _doc = doc; _cat = cat;
+        _mesh = new MeshBuilder(cat);
         _minEdgeFt = Math.Max(doc.Application.ShortCurveTolerance * 1.5, Conv.ToFt(0.0009));
     }
 
@@ -28,9 +29,28 @@ public sealed class ShapeFactory
     /// <summary>Material único quando a geometria vai para uma família (o material entra pelo parâmetro da família).</summary>
     public bool ForFamily { get; set; }
 
+    /// <summary>
+    /// Geometria pela malha do núcleo (padrão): peças já cortadas e recortadas fora do Revit, sem operações booleanas,
+    /// criadas com TessellatedShapeBuilder. Rápido e igual à pré-visualização. Desligado = sólidos do Revit (famílias).
+    /// </summary>
+    public bool UseMesh { get; set; } = true;
+    public DetailLevel Detail { get => _mesh.Detail; set => _mesh.Detail = value; }
+    readonly MeshBuilder _mesh;
+    /// <summary>Elementos que ficaram como malha (sem sólido): telhas e peças muito recortadas.</summary>
+    public int AsMesh { get; private set; }
+
     /// <summary>Cria os sólidos do elemento. Em caso de falha tenta uma versão simplificada (sem cortes / caixa envolvente).</summary>
     public IList<GeometryObject> Build(GenElement e)
     {
+        if (UseMesh && e.Kind != ShapeKind.Lines)
+        {
+            try
+            {
+                var r = Tessellate(e);
+                if (r != null && r.Count > 0) return r;
+            }
+            catch { /* cai no caminho de sólidos */ }
+        }
         if (e.Kind == ShapeKind.Composite) return Composite(e);
         var opts = new SolidOptions(ForFamily ? ElementId.InvalidElementId : Material(e.MaterialName, e.Color), ElementId.InvalidElementId);
         try
@@ -56,6 +76,44 @@ public sealed class ShapeFactory
     }
 
     static bool Valid(Solid s) => s != null && s.Volume > 1e-9 && s.Faces.Size > 0;
+
+    // ------------------------------------------------------------------ malha do núcleo → TessellatedShapeBuilder
+    /// <summary>Limite de triângulos para tentar sólido; acima disso (fiadas de telha) vai direto como malha, bem mais leve.</summary>
+    const int SolidTriangleLimit = 3000;
+
+    IList<GeometryObject> Tessellate(GenElement e)
+    {
+        var parts = _mesh.Build(e);
+        if (parts.Count == 0) return null;
+        int tris = parts.Sum(p => p.Mesh.TriangleCount);
+        bool trySolid = tris <= SolidTriangleLimit && e.Category != Cat.Cobertura;
+        var b = new TessellatedShapeBuilder();
+        int faces = 0;
+        foreach (var part in parts)
+        {
+            var mat = ForFamily ? ElementId.InvalidElementId : Material(part.Material ?? e.MaterialName, part.Color ?? e.Color);
+            var m = part.Mesh;
+            b.OpenConnectedFaceSet(trySolid);
+            for (int i = 0; i + 2 < m.T.Count; i += 3)
+            {
+                var a = m.V[m.T[i]]; var c = m.V[m.T[i + 1]]; var d = m.V[m.T[i + 2]];
+                if ((c - a).Cross(d - a).Length < 1e-10) continue;
+                b.AddFace(new TessellatedFace(new List<XYZ> { Conv.P(a), Conv.P(c), Conv.P(d) }, mat));
+                faces++;
+            }
+            b.CloseConnectedFaceSet();
+        }
+        if (faces == 0) return null;
+        b.Target = trySolid ? TessellatedShapeBuilderTarget.AnyGeometry : TessellatedShapeBuilderTarget.Mesh;
+        b.Fallback = TessellatedShapeBuilderFallback.Mesh;
+        b.Build();
+        var res = b.GetBuildResult();
+        if (res.Outcome == TessellatedShapeBuilderOutcome.Nothing) return null;
+        var objs = res.GetGeometricalObjects();
+        if (objs == null || objs.Count == 0) return null;
+        if (objs.Any(o => o is Autodesk.Revit.DB.Mesh)) AsMesh++;
+        return objs;
+    }
 
     // ------------------------------------------------------------------ composto (telhas por água, calha, cumeeira…)
     /// <summary>

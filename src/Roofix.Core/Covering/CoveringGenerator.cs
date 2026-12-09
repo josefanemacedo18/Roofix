@@ -183,6 +183,14 @@ public static class CoveringGenerator
         return r;
     }
 
+    /// <summary>Clareia (f &gt; 1) ou escurece (f &lt; 1) uma cor "#RRGGBB".</summary>
+    public static string Shade(string hex, double f)
+    {
+        var c = MaterialPalette.Hex(hex) ?? ((byte)178, (byte)74, (byte)46);
+        byte S(byte v) => (byte)Math.Clamp(Math.Round(v * f), 0, 255);
+        return $"#{S(c.R):X2}{S(c.G):X2}{S(c.B):X2}";
+    }
+
     public static double Gauge(TileSpec t, CoveringSettings s) =>
         !double.IsNaN(s.Gauge) && s.Gauge > 0.05 ? s.Gauge : (t.UsefulLengthM > 0.05 ? t.UsefulLengthM : t.GaugeM > 0 ? t.GaugeM : 0.33);
 
@@ -241,6 +249,16 @@ public static class CoveringGenerator
             var start = f.ToWorld(new Vec2(um, a), k == 0 ? step * 0.5 : step);
             var end = f.ToWorld(new Vec2(um, b), 0);
             var part = Gen.Bar($"F{k + 1}", Cat.Cobertura, "Fiada de telha", $"Fiada {k + 1}", start, end, p.Normal, new() { sec }, tile.Material);
+            // variação de tom entre fiadas (cerâmica e concreto queimam/curam com pequenas diferenças de cor)
+            if (s.Detail != DetailLevel.Leve && tile.Family is TileFamily.Ceramica or TileFamily.Concreto)
+            {
+                var tone = (int)(GenElement.StableHash($"{p.Id}:{k}")[^1] % 3);
+                if (tone > 0)
+                {
+                    part.MaterialName = $"{tile.Material} · tom {tone + 1}";
+                    part.Color = Shade(tile.Color, tone == 1 ? 0.92 : 1.07);
+                }
+            }
             if (clip)
             {
                 part.ClipPolygon = band.Select(q => f.ToWorld(q)).ToList();

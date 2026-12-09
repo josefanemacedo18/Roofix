@@ -73,8 +73,8 @@ public sealed class FramingSettings : ToolSettings
 
     [Field("Seção das peças", "Sistema", "Manual: usa os perfis escolhidos. Indicar: gera com os perfis escolhidos e informa a seção ideal de cada peça. Aplicar: usa automaticamente a menor seção que atende às verificações (NBR 7190 / NBR 8800 / NBR 14762).", Order = 6)]
     public SectionMode Sections { get; set; } = SectionMode.Indicar;
-    [Field("Peças como famílias do Revit", "Sistema", "Cada peça diferente vira uma família 'Roofix …' (Modelo genérico com material paramétrico); peças iguais reaproveitam a família. Ripas, chapas e placas seguem como forma direta.", Order = 8)]
-    public bool AsFamilies { get; set; } = true;
+    [Field("Peças como famílias do Revit", "Sistema", "Desligado (recomendado): cada peça é uma forma direta já cortada, criada em segundos. Ligado: cada peça diferente vira uma família 'Roofix …' (mais lento: o Revit cria um arquivo de família por peça distinta).", Order = 8, Advanced = true)]
+    public bool AsFamilies { get; set; } = false;
     [Field("Utilização alvo", "Sistema", "Folga desejada na seção ideal (1,00 = no limite).", Min = 0.5, Max = 1, Order = 7, Advanced = true)]
     public double TargetUtilization { get; set; } = 0.90;
 
@@ -269,6 +269,8 @@ public sealed class RidgeSettings : ToolSettings
     public double Overlap { get; set; } = 0.07;
     [Field("Arremates de ponta", "Peças", "Peças de arremate nas pontas da cumeeira (empenas) e no pé dos espigões.", Order = 6)]
     public bool EndCaps { get; set; } = true;
+    [Field("Capas nas empenas", "Peças", "Arremate das empenas (bordas inclinadas livres) com capas cerâmicas emboçadas, como na obra. Só para telhas cerâmicas e de concreto.", Order = 7)]
+    public bool RakeCaps { get; set; } = true;
     [Field("Emboço (argamassa)", "Peças", "Cordão de argamassa sob as abas da cumeeira (telhas cerâmicas e de concreto).", Order = 7)]
     public bool Mortar { get; set; } = true;
     [Field("Nível de detalhe", "Peças", "Leve: menos segmentos nas curvas.", Order = 8)]
@@ -460,6 +462,8 @@ public sealed class GeneralSettings : ToolSettings
     public bool AutoRegenerate { get; set; } = false;
     [Field("Modelo de família (.rft)", "Geral", "Modelo usado para criar as famílias das peças. Vazio = 'Modelo genérico métrico' da instalação do Revit.", Order = 2, Advanced = true)]
     public string FamilyTemplate { get; set; } = "";
+    [Field("Nível de detalhe do modelo", "Geral", "Leve: curvas com poucos segmentos e telhas mais simples (arquivo menor, vistas rápidas). Médio: equilíbrio. Detalhado: curvas suaves para renderização e vistas próximas.", Order = 3)]
+    public DetailLevel ModelDetail { get; set; } = DetailLevel.Normal;
     [Field("Afastamento ao desviar colisões", "Colisões", "Passo máximo de deslocamento ao desviar uma peça.", Unit = "m", Min = 0.01, Max = 1, Order = 10)]
     public double ClashMaxShift { get; set; } = 0.30;
     [Field("Tamanho da equipe", "Montagem", "Pessoas para estimativa de dias.", Min = 1, Max = 50, Order = 20)]

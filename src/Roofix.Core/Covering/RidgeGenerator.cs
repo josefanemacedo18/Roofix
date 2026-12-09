@@ -83,14 +83,19 @@ public static class RidgeGenerator
             }
             else
             {
+                // peças cerâmicas/concreto são cônicas: a boca larga de cada peça cobre a ponta estreita da anterior
+                bool conical = profile == RidgeProfile.Capa && tile.Family is TileFamily.Ceramica or TileFamily.Concreto;
+                var tail = conical ? Scale(section, apex, 0.88) : section;
                 int n = Math.Max(1, (int)Math.Ceiling(L / ul - 1e-6));
                 for (int i = 0; i < n; i++)
                 {
                     var t0 = i * ul; var t1 = Math.Min(L, t0 + ul + (i < n - 1 ? ov : 0));
                     if (t1 - t0 < 0.02) continue;
-                    var a = A + d * t0 + up * (i == 0 ? 0 : step);
+                    var a = A + d * t0 + up * (i == 0 ? 0 : 0.002);
                     var b = A + d * t1;
-                    parts.Add(Gen.Bar($"P{i + 1}", Cat.Cobertura, "Peça de cumeeira", $"Peça {i + 1}", a, b, up, new() { section }, mat));
+                    var piece = Gen.Bar($"P{i + 1}", Cat.Cobertura, "Peça de cumeeira", $"Peça {i + 1}", a, b, up, new() { section }, mat);
+                    if (conical) { piece.Kind = ShapeKind.Loft; piece.ProfileEnd = tail; }
+                    parts.Add(piece);
                 }
                 if (e.Type == EdgeType.Cumeeira) ridgePieces += parts.Count; else hipPieces += parts.Count;
             }
@@ -112,7 +117,8 @@ public static class RidgeGenerator
                 foreach (var (edgePt, w) in new[] { (Lp, wa), (Rp, wb) })
                 {
                     var upv = new Vec2(0, 1);
-                    var q = new List<Vec2> { edgePt + w * 0.02 - upv * (hb * 0.6), edgePt - w * 0.045 - upv * (hb * 0.6), edgePt - w * 0.045 + upv * 0.012, edgePt + upv * 0.004 };
+                    // cordão recuado sob a aba: aparece só um friso de ~1 cm entre a peça e as ondas
+                    var q = new List<Vec2> { edgePt + w * 0.008 - upv * (hb * 0.75), edgePt - w * 0.05 - upv * (hb * 0.75), edgePt - w * 0.05 + upv * 0.006, edgePt - w * 0.004 + upv * 0.002 };
                     parts.Add(Gen.Bar($"E{parts.Count}", Cat.Cobertura, "Emboço de cumeeira", "Emboço", A, B, up, new() { Poly2.EnsureCcw(q) }, "Roofix Argamassa"));
                     mortarVol += Poly2.Area(q) * L;
                 }
@@ -127,6 +133,56 @@ public static class RidgeGenerator
             };
             el.Data["Peças"] = parts.Count(p => p.Role == "Peça de cumeeira").ToString();
             r.Add(el);
+        }
+
+        // capas nas empenas (arremate lateral emboçado)
+        int rakePieces = 0;
+        if (s.RakeCaps && tiles3D && tile.Family is TileFamily.Ceramica or TileFamily.Concreto)
+        {
+            int j = 0;
+            foreach (var e in m.Edges.Where(e => e.Type == EdgeType.Empena && e.PlaneIds.Count >= 1 && e.Length > 0.3))
+            {
+                var p = m.Plane(e.PlaneIds[0]);
+                if (p == null || p.IsFlat) continue;
+                var (A, B) = e.A.Z <= e.B.Z ? (e.A, e.B) : (e.B, e.A);
+                var L = A.DistanceTo(B);
+                var d = (B - A).Normalize();
+                var up = Gen.UpFor(d, p.Normal);
+                var side = Gen.SideFor(d, up);
+                var inward = p.Normal.Cross(d).Normalize();
+                if (!Poly2.Contains(p.Local, p.Frame.ToLocal(e.Mid + inward * 0.1), 1e-4)) inward = -inward;
+                var sg = Math.Sign(inward.Dot(side));
+                var W = Math.Max(tile.RidgeWidthM, 0.1);
+                var cx = sg * W * 0.35; // a capa avança ~15% da largura além da borda, sobre a testeira
+                var apexR = new Vec2(cx, hb);
+                var Lr = new Vec2(cx - W / 2, hb); var Rr = new Vec2(cx + W / 2, hb);
+                var sec = RidgeSection(RidgeProfile.Capa, Lr, Rr, apexR, tile.RidgeHeightM * 0.9, 0.012, s.Detail);
+                var tailSec = Scale(sec, apexR, 0.88);
+                var parts = new List<GenElement>();
+                int n = Math.Max(1, (int)Math.Ceiling(L / ul - 1e-6));
+                for (int i = 0; i < n; i++)
+                {
+                    var t0 = i * ul; var t1 = Math.Min(L, t0 + ul + (i < n - 1 ? ov : 0));
+                    if (t1 - t0 < 0.02) continue;
+                    var piece = Gen.Bar($"P{i + 1}", Cat.Cobertura, "Capa de empena", $"Capa {i + 1}", A + d * t0 + up * (i == 0 ? 0 : 0.002), A + d * t1, up, new() { sec }, tile.Material);
+                    piece.Kind = ShapeKind.Loft; piece.ProfileEnd = tailSec;
+                    parts.Add(piece);
+                }
+                if (s.Mortar)
+                {
+                    var q = Poly2.EnsureCcw(new List<Vec2> { Lr + new Vec2(sg * 0.01, -hb * 0.75), Lr + new Vec2(sg * 0.06, -hb * 0.75), Lr + new Vec2(sg * 0.06, 0.006), Lr + new Vec2(sg * 0.012, 0.002) });
+                    if (sg < 0) q = Poly2.EnsureCcw(new List<Vec2> { Rr + new Vec2(sg * 0.01, -hb * 0.75), Rr + new Vec2(sg * 0.06, -hb * 0.75), Rr + new Vec2(sg * 0.06, 0.006), Rr + new Vec2(sg * 0.012, 0.002) });
+                    parts.Add(Gen.Bar("E", Cat.Cobertura, "Emboço de empena", "Emboço", A, B, up, new() { q }, "Roofix Argamassa"));
+                    mortarVol += Poly2.Area(q) * L;
+                }
+                rakePieces += parts.Count(x => x.Role == "Capa de empena");
+                r.Add(new GenElement
+                {
+                    Key = $"EMP-{++j}", Category = Cat.Cobertura, Role = "Capa de empena", Name = $"Capas de empena {j} · {L:0.00} m", Kind = ShapeKind.Composite,
+                    Parts = parts, MaterialName = tile.Material, Start = A, End = B, Up = up, LengthM = L, Stage = 6, Color = tile.Color
+                });
+            }
+            if (rakePieces > 0) r.Item("Cumeeira", "Capa de empena (peça)", "un", Math.Ceiling(rakePieces * 1.03), "Cumeeira (peça)");
         }
 
         bool sheet = continuous || tile.Unit == "m²";
@@ -146,6 +202,9 @@ public static class RidgeGenerator
         Marks.Assign(r.Elements);
         return r;
     }
+
+    /// <summary>Reduz a seção em torno do ápice (as abas continuam sobre as águas).</summary>
+    static List<Vec2> Scale(List<Vec2> sec, Vec2 c, double k) => sec.Select(p => new Vec2(c.X + (p.X - c.X) * k, c.Y + (p.Y - c.Y) * k)).ToList();
 
     static bool IsFreeEnd(RoofModel m, RoofEdge e, Vec3 p) =>
         !m.Edges.Any(o => o != e && o.Type is EdgeType.Cumeeira or EdgeType.Espigao or EdgeType.Rincao && (o.A.DistanceTo(p) < 0.03 || o.B.DistanceTo(p) < 0.03));
@@ -186,7 +245,8 @@ public static class RidgeGenerator
         double w = R.X - L.X;
         if (w <= 1e-6) return new() { L, R };
         double Base(double x) => L.Y + (R.Y - L.Y) * (x - L.X) / w;
-        var hEff = Math.Max(apex.Y + Math.Max(height, 0.02) - Base(0), 0.01);
+        // altura da peça medida das abas (peça real: 7–9 cm), sem afundar abaixo do ápice
+        var hEff = Math.Max(Math.Max(height, 0.02), apex.Y - Base(0) + 0.03);
         for (int i = 0; i <= n; i++)
         {
             var th = Math.PI - Math.PI * i / n;

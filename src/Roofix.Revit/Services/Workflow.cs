@@ -164,7 +164,7 @@ public static class Workflow
             {
                 WarningSwallower.Attach(t);
                 t.Start();
-                var f = new ShapeFactory(doc, Session.Catalog);
+                var f = new ShapeFactory(doc, Session.Catalog) { Detail = win.Cover.General.ModelDetail };
                 var layered = new HashSet<string>();
                 foreach (var (tg2, results) in last)
                 {
@@ -350,6 +350,7 @@ public static class Workflow
             if (problem != null) { rep.Messages.Add(problem); continue; }
             if (r == null) continue;
             lot.RoofName = roof.Name;
+            f.Detail = t.General.ModelDetail;
             FamilyBaker b = null;
             if (lot.Tool == Tools.Estrutura && t.Framing.AsFamilies) b = baker ??= new FamilyBaker(doc, Session.Catalog, t.General.FamilyTemplate);
             Merge(rep, LotService.Apply(doc, pd, lot, r, roof, f, b));

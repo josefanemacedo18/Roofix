@@ -36,7 +36,7 @@ public sealed class FamilyBaker
     public FamilyBaker(Document doc, CoreCatalog cat, string templateHint)
     {
         _doc = doc;
-        _shapes = new ShapeFactory(doc, cat) { ForFamily = true };
+        _shapes = new ShapeFactory(doc, cat) { ForFamily = true, UseMesh = false };
         _templateHint = templateHint;
     }
 
@@ -297,13 +297,25 @@ public sealed class FamilyBaker
             var sym = Symbol(g, local);
             if (sym == null) return null;
             var at = Conv.P(g.Start);
-            var fi = _doc.Create.NewFamilyInstance(at, sym, level, StructuralType.NonStructural);
-            var ang = Math.Atan2(f.X.Y, f.X.X);
-            if (Math.Abs(ang) > 1e-9) ElementTransformUtils.RotateElement(_doc, fi.Id, Line.CreateUnbound(at, XYZ.BasisZ), ang);
-            if (fi.Location is LocationPoint lp)
+            FamilyInstance fi = null;
+            try
             {
-                var d = at - lp.Point;
-                if (d.GetLength() > 1e-6) ElementTransformUtils.MoveElement(_doc, fi.Id, d);
+                fi = _doc.Create.NewFamilyInstance(at, sym, level, StructuralType.NonStructural);
+                var ang = Math.Atan2(f.X.Y, f.X.X);
+                if (Math.Abs(ang) > 1e-9) ElementTransformUtils.RotateElement(_doc, fi.Id, Line.CreateUnbound(at, XYZ.BasisZ), ang);
+                if (fi.Location is LocationPoint lp)
+                {
+                    var d = at - lp.Point;
+                    if (d.GetLength() > 1e-6) ElementTransformUtils.MoveElement(_doc, fi.Id, d);
+                }
+                // confere a posição final: instância fora do lugar não fica no modelo
+                if (fi.Location is LocationPoint chk && chk.Point.DistanceTo(at) > 0.01) throw new InvalidOperationException("instância fora da posição");
+            }
+            catch
+            {
+                // sem peça órfã solta no modelo: a peça vira forma direta no lugar certo
+                if (fi != null) try { _doc.Delete(fi.Id); } catch { }
+                throw;
             }
             fi.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.Set(g.Mark ?? "");
             Instances++;
