@@ -40,7 +40,7 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Roofix"
 !define MUI_WELCOMEPAGE_TEXT "O Roofix gera coberturas completas no Revit: estrutura de madeira, aço e LSF, telhamento, calhas e rufos, lajes, platibandas, aberturas, segurança (NR-35), equipamentos, fotovoltaico, SPDA, telhados verdes, quantitativos e validação.$\r$\n$\r$\nCompatível com Revit 2025, 2026 e 2027.$\r$\n$\r$\nFeche o Revit antes de continuar."
 !define MUI_COMPONENTSPAGE_TEXT_TOP "As versões do Revit encontradas neste computador já estão marcadas."
 !define MUI_FINISHPAGE_TITLE "Roofix instalado"
-!define MUI_FINISHPAGE_TEXT "Abra o Revit: a guia Roofix aparece na fita.$\r$\n$\r$\nNa primeira abertura, o Revit pergunta se deve carregar o suplemento (não assinado): escolha 'Sempre carregar'."
+!define MUI_FINISHPAGE_TEXT "Instalado em %AppData%\Autodesk\Revit\Addins.$\r$\n$\r$\nAbra o Revit: a guia Roofix aparece na fita.$\r$\n$\r$\nNa primeira abertura, o Revit pergunta se deve carregar o suplemento (não assinado): escolha 'Sempre carregar'."
 
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ComponentsLeave
@@ -52,7 +52,12 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Roofix"
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
 !macro InstallFor YEAR
+  ; remove cópias antigas (1.0.0/1.0.1) da pasta de todos os usuários: evitam duplicidade e o Revit 2027 não lê essa pasta
   SetShellVarContext all
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\Roofix.addin"
+  Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\Roofix\*.*"
+  RMDir "$APPDATA\Autodesk\Revit\Addins\${YEAR}\Roofix"
+  SetShellVarContext current
   CreateDirectory "$APPDATA\Autodesk\Revit\Addins\${YEAR}"
   Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\Roofix\*.dll"
   Delete "$APPDATA\Autodesk\Revit\Addins\${YEAR}\Roofix\*.pdb"
@@ -72,6 +77,7 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Roofix"
 
 !macro Detect YEAR SEC
   ${If} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit ${YEAR}\Revit.exe"
+  ${OrIf} ${FileExists} "$PROGRAMFILES64\Autodesk\Revit\Addins\${YEAR}\*.*"
   ${OrIf} ${FileExists} "$APPDATA\Autodesk\Revit\Addins\${YEAR}\*.*"
     !insertmacro SelectSection ${SEC}
     IntOp $0 $0 + 1
@@ -91,7 +97,7 @@ Section "Revit 2027" Sec2027
 SectionEnd
 
 Section "-comum"
-  SetShellVarContext all
+  SetShellVarContext current
   CreateDirectory "$APPDATA\Roofix\instalador"
   SetOutPath "$APPDATA\Roofix\instalador"
   File "roofix.ico"
@@ -112,7 +118,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function .onInit
-  SetShellVarContext all
+  SetShellVarContext current
   StrCpy $0 0
   !insertmacro Detect 2025 ${Sec2025}
   !insertmacro Detect 2026 ${Sec2026}
@@ -147,10 +153,13 @@ Section "Uninstall"
   !insertmacro UninstallFor 2025
   !insertmacro UninstallFor 2026
   !insertmacro UninstallFor 2027
+  SetShellVarContext current
+  !insertmacro UninstallFor 2025
+  !insertmacro UninstallFor 2026
+  !insertmacro UninstallFor 2027
   Delete "$APPDATA\Roofix\instalador\roofix.ico"
   Delete "$APPDATA\Roofix\instalador\Desinstalar Roofix.exe"
   RMDir "$APPDATA\Roofix\instalador"
-  RMDir "$APPDATA\Roofix"
   DeleteRegKey HKLM "${UNINSTKEY}"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Roofix-Revit2027"
   ; catálogo, modelos salvos e registro do usuário ficam em %AppData%\Roofix (perfil do usuário)
