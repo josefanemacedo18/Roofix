@@ -264,8 +264,24 @@ public static class Sections
     public static List<Vec2> GutterCap(GutterSpec g, DetailLevel d)
     {
         if (g.Shape == GutterShape.Alvenaria) return GutterSection(g, d);
-        var line = GutterLine(g, d).Where(p => p.Y <= 0.0001).ToList();
-        if (line.Count < 3) line = GutterLine(g, d);
+        // parte da linha abaixo do topo (Y ≤ 0), com os pontos de cruzamento: fecha a boca da calha pelo topo
+        var src = GutterLine(g, d);
+        var line = new List<Vec2>();
+        for (int i = 0; i < src.Count; i++)
+        {
+            var p = src[i];
+            if (i > 0)
+            {
+                var q = src[i - 1];
+                if ((q.Y > 0) != (p.Y > 0) && Math.Abs(p.Y - q.Y) > 1e-12)
+                {
+                    var f = q.Y / (q.Y - p.Y);
+                    line.Add(new Vec2(q.X + (p.X - q.X) * f, 0));
+                }
+            }
+            if (p.Y <= 0.0001) line.Add(p);
+        }
+        if (line.Count < 3) line = src;
         return Poly2.Clean(line, 1e-5);
     }
 

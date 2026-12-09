@@ -120,7 +120,7 @@ public static class DrainageGenerator
         return (p - q).Horizontal.Length + Math.Abs(p.Z - q.Z) * 0.5;
     }
 
-    public static GenResult Generate(RoofModel m, DrainageSettings s, Catalog.Catalog cat, IReadOnlyList<Vec3> points = null)
+    public static GenResult Generate(RoofModel m, DrainageSettings s, Catalog.Catalog cat, IReadOnlyList<Vec3> points = null, IReadOnlyList<Vec3> downpipePoints = null)
     {
         var r = new GenResult { Tool = "Drenagem", RoofKey = m.RoofKey };
         var g0 = cat.Gutter(s.Gutter);
@@ -130,6 +130,8 @@ public static class DrainageGenerator
         double bottomZ = double.IsNaN(s.DownpipeBottom) ? m.GroundElevation : s.DownpipeBottom;
         var gMat = MaterialFor(g.Material);
         var dpMat = MaterialFor(dp.Material);
+        var dpColor = string.IsNullOrEmpty(dp.Color) ? null : dp.Color;
+        bool pvc = g.Material == "PVC";
 
         var eaves = SelectedEdges(m, s, points, r.Issues);
         if (!eaves.Any())
@@ -152,7 +154,9 @@ public static class DrainageGenerator
         bool brackets = s.ModelSupports && g.Shape is not (GutterShape.Alvenaria or GutterShape.Platibanda);
 
         var runs = BuildRuns(eaves);
-        int runIdx = 0, dpCount = 0, supports = 0, caps = 0, elbows = 0;
+        var picks = MatchDownpipes(m, runs, downpipePoints, g, r.Issues);
+        int runIdx = 0, dpCount = 0, supports = 0, caps = 0, joints = 0;
+        var fit = new FittingCount();
         double gutterLen = 0, dpLen = 0, guard = 0;
         int tieRods = 0, overflows = 0;
         var dpPositions = new List<Vec3>();
@@ -162,31 +166,53 @@ public static class DrainageGenerator
             run.Area = run.Edges.Sum(e => areaOf.TryGetValue(e, out var a) ? a : 0);
             var Q = Hydraulics.Flow(s.RainIntensity, run.Area);
             var aPerDp = dp.SectionCm2 / Math.Max(s.DownpipeCm2PerM2, 0.01);
-            int n = Math.Max(1, Math.Max((int)Math.Ceiling(run.Area / aPerDp - 1e-9), (int)Math.Ceiling(run.Length / s.MaxDownpipeSpacing - 1e-9)));
+            int nNeed = Math.Max(1, Math.Max((int)Math.Ceiling(run.Area / aPerDp - 1e-9), (int)Math.Ceiling(run.Length / s.MaxDownpipeSpacing - 1e-9)));
             var cap = Hydraulics.GutterCapacity(g, s.SlopePct);
-            double Qseg() => Q / (2.0 * n);
-            if (Qseg() > cap)
+            var mine = picks.Where(x => x.Run == run).OrderBy(x => x.T).ToList();
+            // posições ao longo do trecho: as clicadas ou, sem clique, distribuídas
+            var ts = new List<double>();
+            int n;
+            if (mine.Count > 0)
             {
-                if (s.AutoAdjust)
+                foreach (var pk in mine)
+                {
+                    var t = run.Closed ? pk.T : Math.Clamp(pk.T, Math.Min(0.10, run.Length / 2), Math.Max(run.Length - 0.10, run.Length / 2));
+                    if (!ts.Any(x => Math.Abs(x - t) < 0.25)) ts.Add(t);
+                }
+                ts.Sort();
+                n = ts.Count;
+                if (n < nNeed)
+                    r.Issues.Add(Issue.Warn("CONDUTORES_INSUFICIENTES", $"Trecho {runIdx}: {n} condutor(es) indicado(s); a área de contribuição ({run.Area:0.0} m²) e o espaçamento pedem {nNeed}.",
+                        "Indique mais pontos de descida ou escolha um condutor maior."));
+            }
+            else
+            {
+                n = nNeed;
+                double QsegAuto() => Q / (2.0 * n);
+                if (QsegAuto() > cap && s.AutoAdjust)
                 {
                     int n0 = n;
-                    while (Qseg() > cap && n < 200) n++;
+                    while (QsegAuto() > cap && n < 200) n++;
                     if (n > n0) r.Issues.Add(Issue.Info("CONDUTORES_AJUSTADOS", $"Trecho {runIdx}: condutores aumentados de {n0} para {n} para a calha comportar a vazão."));
                 }
-                if (Qseg() > cap)
-                    r.Issues.Add(Issue.Error("CALHA_CAPACIDADE", $"Trecho {runIdx}: vazão {Qseg():0} L/min acima da capacidade da calha ({cap:0} L/min).",
-                        "Escolha uma calha maior ou aumente a declividade.", BiggerGutter(cat, g, s, Qseg())));
+                for (int k = 0; k < n; k++) ts.Add((k + 0.5) * run.Length / n);
             }
-            r.Summary[$"Trecho {runIdx}"] = $"{run.Length:0.00} m · {run.Area:0.0} m² · {Q:0} L/min · {n} condutor(es)";
-
-            // posições ao longo do trecho
-            var ts = new List<double>();
-            for (int k = 0; k < n; k++) ts.Add((k + 0.5) * run.Length / n);
             var highs = new List<double>();
             if (!run.Closed) highs.Add(0);
             for (int k = 0; k + 1 < n; k++) highs.Add((ts[k] + ts[k + 1]) / 2);
             if (!run.Closed) highs.Add(run.Length);
             else { highs.Add((ts[^1] + ts[0] + run.Length) / 2 % run.Length); }
+            // vazão do maior trecho de calha que escoa para um mesmo bocal (de um divisor de águas até o bocal)
+            double longest = 0;
+            for (int k = 0; k + 1 < n; k++) longest = Math.Max(longest, (ts[k + 1] - ts[k]) / 2);
+            if (run.Closed) longest = Math.Max(longest, (ts[0] + run.Length - ts[^1]) / 2);
+            else longest = Math.Max(longest, Math.Max(ts[0], run.Length - ts[^1]));
+            var Qmax = Q * Math.Max(longest, 1e-6) / Math.Max(run.Length, 1e-6);
+            if (Qmax > cap)
+                r.Issues.Add(Issue.Error("CALHA_CAPACIDADE", $"Trecho {runIdx}: vazão {Qmax:0} L/min acima da capacidade da calha ({cap:0} L/min).",
+                    mine.Count > 0 ? "Indique mais condutores, escolha uma calha maior ou aumente a declividade." : "Escolha uma calha maior ou aumente a declividade.", BiggerGutter(cat, g, s, Qmax)));
+            r.Summary[$"Trecho {runIdx}"] = $"{run.Length:0.00} m · {run.Area:0.0} m² · {Q:0} L/min · {n} condutor(es)";
+
             var corners = CornerParams(run).Where(t => t > 1e-6 && t < run.Length - 1e-6).ToList();
             var breaks = ts.Concat(highs).Concat(corners).Select(t => Math.Clamp(t, 0, run.Length)).Distinct().OrderBy(t => t).ToList();
             if (breaks.Count == 0 || breaks[0] > 1e-6) breaks.Insert(0, 0);
@@ -237,6 +263,39 @@ public static class DrainageGenerator
                 seg.Cuts = cuts;
                 parts.Add(seg);
             }
+            // contrarufo: chapa embutida na platibanda cobrindo a aba de encosto da calha
+            if (g.Shape == GutterShape.Platibanda && s.Counterflashing)
+            {
+                double hf = Math.Max(g.WallFlangeM, 0.05), w = g.WidthM, zMin = breaks.Min(ZAt);
+                var line = new List<Vec2> { new(w + 0.025, hf + 0.06), new(w + 0.002, hf + 0.06), new(w + 0.002, hf - 0.05 - (zTop - zMin)), new(w - 0.012, hf - 0.065 - (zTop - zMin)) };
+                var prof = Sections.Thicken(line, 0.0012, +1);
+                for (int i = 0; i + 1 < breaks.Count; i++)
+                {
+                    var ta = breaks[i]; var tb = breaks[i + 1];
+                    if (tb - ta < 0.005) continue;
+                    var (pa, _) = PointAt(m, run, ta + 1e-7);
+                    var (pb, _) = PointAt(m, run, tb - 1e-7);
+                    var (_, outM) = PointAt(m, run, (ta + tb) / 2);
+                    var (sa, sb) = OrientForSide(pa.WithZ(zTop), pb.WithZ(zTop), Vec3.UnitZ, outM);
+                    var cf = Gen.Bar($"R{i + 1}", Cat.Calha, "Contrarufo", "Contrarufo", sa, sb, Vec3.UnitZ, new List<List<Vec2>> { prof }, "Roofix Aço galvanizado");
+                    cf.Cuts = parts.OfType<GenElement>().FirstOrDefault(x => x.Key == $"S{i + 1}")?.Cuts?.Select(c => new CutPlane { Point = c.Point.WithZ(zTop), Normal = c.Normal }).ToList();
+                    parts.Add(cf);
+                }
+                r.Item("Rufos", "Contrarufo", "m", run.Length * 1.05, "Contrarufo", "Rufo");
+            }
+            // emendas (luvas) das barras de calha de PVC, a cada 3 m
+            if (pvc)
+            {
+                var band = Sections.Thicken(Sections.GutterLine(g, s.Detail), 0.0025, -1);
+                for (double t = 3.0; t < run.Length - 0.2; t += 3.0)
+                {
+                    var (p, outward) = PointAt(m, run, t);
+                    var d = DirAt(t);
+                    var c = p.WithZ(ZAt(t));
+                    var (ea, eb) = OrientForSide(c - d * 0.05, c + d * 0.05, Vec3.UnitZ, outward);
+                    parts.Add(Gen.Bar($"E{++joints}", Cat.Calha, "Emenda de calha", "Emenda", ea, eb, Vec3.UnitZ, new List<List<Vec2>> { band }, gMat));
+                }
+            }
             // cabeceiras nas pontas
             if (!run.Closed)
                 foreach (var t in new[] { 0.0, run.Length })
@@ -253,7 +312,9 @@ public static class DrainageGenerator
             {
                 var (p, outward) = PointAt(m, run, t);
                 var c = (p + outward * (g.WidthM / 2)).WithZ(ZAt(t) - g.DepthM);
-                parts.Add(Gen.Cyl($"B{dpCount + 1}", Cat.Calha, "Bocal de saída", "Bocal", c - Vec3.UnitZ * 0.07, c + Vec3.UnitZ * 0.01, dp.DiameterM / 2 + 0.004, gMat));
+                var bocal = Gen.Bar($"B{dpCount + 1}", Cat.Calha, "Bocal de saída", "Bocal", c + Vec3.UnitZ * 0.01, c - Vec3.UnitZ * 0.07, -outward.Horizontal.Normalize(),
+                    new List<List<Vec2>> { PipeProfile(dp, 0.004, s.Detail) }, gMat);
+                parts.Add(bocal);
             }
             if (parts.Count > 0)
             {
@@ -275,42 +336,23 @@ public static class DrainageGenerator
                 var (p, outward) = PointAt(m, run, t);
                 var top = (p + outward * (g.WidthM / 2)).WithZ(ZAt(t) - g.DepthM - 0.07);
                 if (top.Z - bottomZ < 0.2) { r.Issues.Add(Issue.Warn("CONDUTOR_CURTO", "Condutor com menos de 20 cm: confira a cota de chegada.")); continue; }
-                var path = new List<Vec3> { top };
                 var inward = -outward.Horizontal.Normalize();
-                var wall = WallDistance(m, top, inward, s.Overhang, g.WidthM) - dp.DiameterM / 2 - 0.03;
-                if (s.DownpipeToWall && wall > 0.08 && top.Z - wall - 0.25 > bottomZ)
-                {
-                    var p1 = top - Vec3.UnitZ * 0.10;
-                    var p2 = p1 + inward * wall - Vec3.UnitZ * wall;
-                    path.Add(p1); path.Add(p2);
-                    elbows += 2;
-                }
-                path.Add(path[^1].WithZ(bottomZ));
-                var dparts = new List<GenElement>();
-                for (int i = 0; i + 1 < path.Count; i++)
-                    dparts.Add(Gen.Cyl($"D{i + 1}", Cat.Condutor, "Condutor", dp.Name, path[i + 1], path[i], dp.DiameterM / 2, dpMat));
-                // braçadeiras a cada 2 m no trecho vertical junto à parede
-                var vTop = path[^2]; var vLen = vTop.Z - bottomZ;
-                int nb = Math.Max(1, (int)Math.Ceiling(vLen / 2.0));
-                for (int i = 0; i < nb; i++)
-                {
-                    var z = bottomZ + 0.4 + i * Math.Max((vLen - 0.6) / Math.Max(nb - 1, 1), 0);
-                    var c = vTop.WithZ(Math.Min(z, vTop.Z - 0.1));
-                    dparts.Add(Gen.Cyl($"A{i + 1}", Cat.Condutor, "Braçadeira", "Braçadeira", c - Vec3.UnitZ * 0.015, c + Vec3.UnitZ * 0.015, dp.DiameterM / 2 + 0.004, "Roofix Aço galvanizado"));
-                }
-                var len = 0.0;
-                for (int i = 0; i + 1 < path.Count; i++) len += path[i].DistanceTo(path[i + 1]);
-                var el = new GenElement
-                {
-                    Key = $"COND-{runIdx}-{++dpCount}", Category = Cat.Condutor, Role = "Condutor", Name = $"{dp.Name} · {len:0.00} m", Kind = ShapeKind.Composite,
-                    Parts = dparts, MaterialName = dpMat, Start = path[^1], End = path[0], LengthM = len, Stage = 7, Group = runIdx
-                };
+                var pick = mine.FirstOrDefault(x => Math.Abs(x.T - t) < 0.3);
+                // face da parede: a clicada (clique abaixo do beiral) ou a dos apoios lidos do Revit
+                double face = pick != null && !double.IsNaN(pick.WallFace) ? pick.WallFace + g.WidthM / 2 : WallDistance(m, top, inward, s.Overhang, g.WidthM);
+                double offset = face - dp.Across / 2 - s.WallGap;
+                bool built = g.Shape is GutterShape.Platibanda or GutterShape.Alvenaria;
+                bool toWall = s.DownpipeToWall && !built && offset > 0.04;
+                var el = BuildDownpipe($"COND-{runIdx}-{++dpCount}", top, inward, offset, toWall, bottomZ, dp, s, dpMat, dpColor, fit);
+                el.Group = runIdx;
                 r.Add(el);
-                dpLen += len;
+                dpLen += el.LengthM;
                 dpPositions.Add(top);
             }
             // ---- suportes ----
-            int ns = (int)Math.Ceiling(run.Length / s.SupportSpacing) + (run.Closed ? 0 : 1);
+            var spacing = pvc ? Math.Min(s.SupportSpacing, 0.60) : s.SupportSpacing; // PVC: até 60 cm, o primeiro a 30 cm da ponta
+            double end0 = run.Closed ? 0 : Math.Min(0.30, run.Length / 2);
+            int ns = run.Closed ? Math.Max(1, (int)Math.Ceiling(run.Length / spacing)) : Math.Max(2, (int)Math.Ceiling((run.Length - 2 * end0) / spacing) + 1);
             supports += g.Shape is GutterShape.Alvenaria ? 0 : ns;
             if (brackets)
             {
@@ -318,7 +360,7 @@ public static class DrainageGenerator
                 var bsec = Sections.Thicken(bracketLine, 0.003, -1);
                 for (int k = 0; k < ns; k++)
                 {
-                    var t = Math.Clamp(Math.Min(run.Length, k * run.Length / Math.Max(ns - (run.Closed ? 0 : 1), 1)), 0.08, Math.Max(run.Length - 0.08, 0.08));
+                    var t = run.Closed ? k * run.Length / ns : end0 + k * (run.Length - 2 * end0) / Math.Max(ns - 1, 1);
                     var (p, outward) = PointAt(m, run, t);
                     var d = DirAt(t);
                     var c = p.WithZ(ZAt(t) - g.ThicknessM);
@@ -351,10 +393,14 @@ public static class DrainageGenerator
         r.Item("Calhas", "Tirante de calha", "un", tieRods);
         r.Item("Calhas", "Extravasor", "un", overflows);
         r.Item("Condutores", dp.Name, "m", dpLen * 1.05, dp.Name, "Condutor");
+        r.Item("Calhas", "Emenda de calha", "un", joints);
         r.Item("Condutores", "Bocal de saída", "un", dpCount);
-        r.Item("Condutores", "Curva 45° de condutor", "un", elbows);
-        r.Item("Condutores", "Curva de saída (pé do condutor)", "un", dpCount);
-        r.Item("Condutores", "Braçadeira de condutor", "un", dpPositions.Sum(p => Math.Ceiling((p.Z - bottomZ) / 2.0) + 1));
+        r.Item("Condutores", "Curva 45° de condutor", "un", fit.Curva45);
+        r.Item("Condutores", "Joelho 60° de condutor", "un", fit.Joelho60);
+        r.Item("Condutores", "Joelho 90° de condutor", "un", fit.Joelho90);
+        r.Item("Condutores", "Luva de condutor", "un", fit.Luvas);
+        r.Item("Condutores", "Braçadeira de condutor", "un", fit.Bracadeiras);
+        r.Item("Condutores", "Caixa de areia", "un", fit.Caixas);
 
         // rufos e acabamentos
         if (s.Flashings)
@@ -386,10 +432,232 @@ public static class DrainageGenerator
 
         r.Summary["Calha"] = g.Name;
         r.Summary["Calhas"] = $"{gutterLen:0.00} m ({runs.Count} trecho(s))";
-        r.Summary["Condutores"] = $"{dpCount} un · {dpLen:0.0} m";
+        r.Summary["Condutores"] = $"{dpCount} un · {dpLen:0.0} m · {dp.Name}" + (picks.Count > 0 ? " (posições indicadas)" : "");
         r.Summary["Capacidade da calha"] = $"{Hydraulics.GutterCapacity(g, s.SlopePct):0} L/min";
         Marks.Assign(r.Elements);
         return r;
+    }
+
+    // ------------------------------------------------------------------ condutores
+
+    sealed class Pick { public Run Run; public double T; public double WallFace = double.NaN; }
+
+    const string Steel = "#A9AEB4";
+
+    sealed class FittingCount { public int Curva45, Joelho60, Joelho90, Luvas, Bracadeiras, Caixas; }
+
+    /// <summary>
+    /// Associa cada ponto indicado ao trecho de calha mais próximo (em planta). Clique abaixo do beiral, para dentro da linha do beiral,
+    /// é tomado como a face da parede onde o condutor desce.
+    /// </summary>
+    static List<Pick> MatchDownpipes(RoofModel m, List<Run> runs, IReadOnlyList<Vec3> pts, GutterSpec g, List<Issue> issues)
+    {
+        var l = new List<Pick>();
+        if (pts == null) return l;
+        foreach (var pt in pts)
+        {
+            Pick best = null; double bd = 2.5;
+            foreach (var run in runs)
+            {
+                int ns = run.Closed ? run.Pts.Count : run.Pts.Count - 1;
+                double acc = 0;
+                for (int i = 0; i < ns; i++)
+                {
+                    var a = run.Pts[i]; var b = run.Pts[(i + 1) % run.Pts.Count];
+                    var ab = (b - a).Horizontal; var len = ab.Length;
+                    if (len < 1e-9) continue;
+                    var f = Math.Clamp((pt - a).Horizontal.Dot(ab) / (len * len), 0, 1);
+                    var q = a + (b - a) * f;
+                    var d = (pt - q).Horizontal.Length;
+                    if (d < bd)
+                    {
+                        bd = d;
+                        var outward = RoofGeometryHelpers.OutwardOf(m, run.Edges[Math.Min(i, run.Edges.Count - 1)]).Horizontal.Normalize();
+                        var inside = -(pt - q).Horizontal.Dot(outward);
+                        best = new Pick { Run = run, T = acc + f * len, WallFace = inside > 0.05 && pt.Z < q.Z - 0.15 ? inside : double.NaN };
+                    }
+                    acc += len;
+                }
+            }
+            if (best == null) issues.Add(Issue.Warn("CONDUTOR_PONTO", $"O ponto ({pt.X:0.00}; {pt.Y:0.00}) está longe de qualquer calha: condutor ignorado.", "Clique sobre a calha, o beiral ou a parede logo abaixo."));
+            else l.Add(best);
+        }
+        return l;
+    }
+
+    /// <summary>Seção do condutor (redonda ou retangular de cantos arredondados), com folga opcional. Y = perpendicular à parede.</summary>
+    static List<Vec2> PipeProfile(DownpipeSpec dp, double outset, DetailLevel d)
+    {
+        if (dp.IsRound) return Mesh.Circle(dp.DiameterM / 2 + outset, d switch { DetailLevel.Leve => 10, DetailLevel.Alto => 28, _ => 16 });
+        double hx = dp.DiameterM / 2 + outset, hy = dp.DepthM / 2 + outset, rc = Math.Min(0.006 + outset, Math.Min(hx, hy) * 0.4);
+        int k = d == DetailLevel.Leve ? 1 : 3;
+        var l = new List<Vec2>();
+        void Corner(double cx, double cy, double a0)
+        {
+            for (int i = 0; i <= k; i++) { var a = a0 + Math.PI / 2 * i / k; l.Add(new Vec2(cx + rc * Math.Cos(a), cy + rc * Math.Sin(a))); }
+        }
+        Corner(hx - rc, hy - rc, 0); Corner(-hx + rc, hy - rc, Math.PI / 2); Corner(-hx + rc, -hy + rc, Math.PI); Corner(hx - rc, -hy + rc, 1.5 * Math.PI);
+        return l;
+    }
+
+    /// <summary>
+    /// Condutor completo: saída do bocal, desvio até a parede com duas conexões (curva 45°, joelho 60° ou joelho 90°), descida junto à parede
+    /// com luvas e braçadeiras, e o pé (curva de saída, joelho até a caixa de areia, caixa sob o condutor ou livre).
+    /// </summary>
+    static GenElement BuildDownpipe(string key, Vec3 top, Vec3 inward, double offset, bool toWall, double bottomZ, DownpipeSpec dp, DrainageSettings s,
+        string mat, string color, FittingCount fit)
+    {
+        var parts = new List<GenElement>();
+        var D = Math.Max(dp.DiameterM, dp.Across);
+        var prof = PipeProfile(dp, 0, s.Detail);
+        var sock = PipeProfile(dp, 0.003, s.Detail);
+        var up = Vec3.UnitZ;
+        var path = new List<Vec3> { top };
+        var bends = new List<(int Index, double Radius, string Kind)>();
+        double theta = s.Bend switch { DownpipeBend.Curva45 => 45, DownpipeBend.Joelho90 => 90, _ => 60 } * Math.PI / 180;
+        string bendName = s.Bend switch { DownpipeBend.Curva45 => "Curva 45°", DownpipeBend.Joelho90 => "Joelho 90°", _ => "Joelho 60°" };
+        double bendR = s.Bend == DownpipeBend.Curva45 ? 1.2 * D : 0.7 * D;
+        if (toWall)
+        {
+            var p1 = top - up * 0.06;
+            var drop = s.Bend == DownpipeBend.Joelho90 ? offset * 0.01 : offset / Math.Tan(theta);
+            var p2 = p1 + inward * offset - up * drop;
+            if (p2.Z - bottomZ > 0.6)
+            {
+                path.Add(p1); bends.Add((path.Count - 1, bendR, bendName));
+                path.Add(p2); bends.Add((path.Count - 1, bendR, bendName));
+                if (s.Bend == DownpipeBend.Curva45) fit.Curva45 += 2; else if (s.Bend == DownpipeBend.Joelho90) fit.Joelho90 += 2; else fit.Joelho60 += 2;
+            }
+            else toWall = false;
+        }
+        var axis = path[^1];
+        var away = -inward; // para fora da parede
+        Vec3 caixa = Vec3.Zero; bool hasCaixa = false;
+        switch (s.Foot)
+        {
+            case DownpipeFoot.CurvaDeSaida:
+            {
+                var p3 = axis.WithZ(bottomZ + 0.12 + 1.2 * D);
+                path.Add(p3); bends.Add((path.Count - 1, 1.2 * D, "Curva de saída 45°"));
+                path.Add(p3 + (away - up).Normalize() * (0.12 + D));
+                fit.Curva45++;
+                break;
+            }
+            case DownpipeFoot.JoelhoParaCaixa:
+            {
+                var p3 = axis.WithZ(bottomZ - 0.30);
+                path.Add(p3); bends.Add((path.Count - 1, 0.7 * D, "Joelho 90°"));
+                path.Add(p3 + away * 0.32);
+                caixa = axis.WithZ(bottomZ) + away * 0.52; hasCaixa = true;
+                fit.Joelho90++; fit.Caixas++;
+                break;
+            }
+            case DownpipeFoot.CaixaDeAreia:
+                path.Add(axis.WithZ(bottomZ - 0.10));
+                // a face da caixa encosta na parede; o condutor entra junto a ela
+                caixa = axis.WithZ(bottomZ) + away * (0.25 - dp.Across / 2 - s.WallGap); hasCaixa = true; fit.Caixas++;
+                break;
+            default:
+                path.Add(axis.WithZ(bottomZ + 0.02));
+                break;
+        }
+        // trecho vertical junto à parede (do fim do desvio até o pé)
+        var vTop = axis; var vBot = path[toWall ? 3 : 1];
+        var smooth = Fillet(path, bends, s.Detail, out var sockets);
+        var pipe = new GenElement
+        {
+            Key = "TUBO", Category = Cat.Condutor, Role = "Condutor", Name = dp.Name, Kind = ShapeKind.Sweep, Path = smooth, Up = inward,
+            CustomProfile = new List<List<Vec2>> { prof }, MaterialName = mat, Color = color
+        };
+        parts.Add(pipe);
+        // bolsas das conexões (as pontas de cada curva/joelho)
+        int k = 0;
+        foreach (var (pt, dir) in sockets)
+            parts.Add(Gen.Bar($"K{++k}", Cat.Condutor, "Conexão de condutor", "Conexão", pt - dir * 0.03, pt + dir * 0.005, inward, new List<List<Vec2>> { sock }, mat));
+        foreach (var p in parts.Where(x => x.Role == "Conexão de condutor")) p.Color = color;
+        // luvas de emenda das barras no trecho vertical
+        var vLen = vTop.Z - vBot.Z;
+        for (double z = vTop.Z - s.PipeLength; z > vBot.Z + 0.3; z -= s.PipeLength)
+        {
+            var c = vTop.WithZ(z);
+            parts.Add(Gen.Bar($"L{++fit.Luvas}", Cat.Condutor, "Luva de condutor", "Luva", c + up * 0.04, c - up * 0.04, inward, new List<List<Vec2>> { sock }, mat));
+            parts[^1].Color = color;
+        }
+        // braçadeiras: anel + chapa de fixação na parede, até ClampSpacing entre si
+        if (vLen > 0.3)
+        {
+            int nb = Math.Max(2, (int)Math.Ceiling((vLen - 0.5) / Math.Max(s.ClampSpacing, 0.3)) + 1);
+            var ring = PipeProfile(dp, 0.0025, s.Detail);
+            for (int i = 0; i < nb; i++)
+            {
+                var z = vTop.Z - 0.25 - i * (vLen - 0.5) / Math.Max(nb - 1, 1);
+                var c = vTop.WithZ(z);
+                parts.Add(Gen.Bar($"A{i + 1}", Cat.Condutor, "Braçadeira", "Braçadeira", c + up * 0.012, c - up * 0.012, inward, new List<List<Vec2>> { ring }, "Roofix Aço galvanizado"));
+                parts[^1].Color = Steel;
+                if (toWall || s.WallGap > 0)
+                {
+                    var gap = s.WallGap;
+                    var bc = c + inward * (dp.Across / 2 + gap / 2 + 0.001);
+                    parts.Add(Gen.Box($"AF{i + 1}", Cat.Condutor, "Braçadeira", "Braçadeira", bc, inward, inward.Cross(up).Normalize(), gap + 0.004, 0.025, 0.024, "Roofix Aço galvanizado"));
+                    parts[^1].Color = Steel;
+                    var plate = c + inward * (dp.Across / 2 + gap + 0.0015);
+                    parts.Add(Gen.Box($"AP{i + 1}", Cat.Condutor, "Braçadeira", "Braçadeira", plate, inward, inward.Cross(up).Normalize(), 0.003, Math.Max(D, 0.06) + 0.04, 0.03, "Roofix Aço galvanizado"));
+                    parts[^1].Color = Steel;
+                }
+                fit.Bracadeiras++;
+            }
+        }
+        if (hasCaixa)
+        {
+            // caixa de areia de concreto com grelha, topo no nível do terreno
+            var side = inward.Cross(up).Normalize();
+            parts.Add(Gen.Box("CX", Cat.Condutor, "Caixa de areia", "Caixa de areia 40×40", caixa - up * 0.235, inward, side, 0.50, 0.50, 0.50, "Roofix Concreto"));
+            parts[^1].Color = "#9C9A96";
+            parts.Add(Gen.Box("CXG", Cat.Condutor, "Caixa de areia", "Grelha", caixa + up * 0.0225, inward, side, 0.40, 0.40, 0.015, "Roofix Aço galvanizado"));
+            parts[^1].Color = "#6E7276";
+        }
+        double len = 0;
+        for (int i = 0; i + 1 < path.Count; i++) len += path[i].DistanceTo(path[i + 1]);
+        return new GenElement
+        {
+            Key = key, Category = Cat.Condutor, Role = "Condutor", Name = $"{dp.Name} · {len:0.00} m", Kind = ShapeKind.Composite,
+            Parts = parts, MaterialName = mat, Color = color, Start = path[^1], End = path[0], LengthM = len, Stage = 7
+        };
+    }
+
+    /// <summary>Arredonda os vértices indicados da polilinha (curvas e joelhos) e devolve as pontas de cada conexão (para as bolsas).</summary>
+    static List<Vec3> Fillet(List<Vec3> path, List<(int Index, double Radius, string Kind)> bends, DetailLevel d, out List<(Vec3 P, Vec3 Dir)> sockets)
+    {
+        sockets = new();
+        var res = new List<Vec3> { path[0] };
+        for (int i = 1; i + 1 < path.Count; i++)
+        {
+            var v = path[i];
+            var b = bends.FirstOrDefault(x => x.Index == i);
+            var a = (v - path[i - 1]).Normalize(); var c = (path[i + 1] - v).Normalize();
+            var cos = Math.Clamp(a.Dot(c), -1, 1);
+            var phi = Math.Acos(cos); // ângulo de desvio
+            if (b.Kind == null || phi < 1e-3) { res.Add(v); continue; }
+            var tl = Math.Min(b.Radius * Math.Tan(phi / 2), 0.45 * Math.Min(v.DistanceTo(path[i - 1]), v.DistanceTo(path[i + 1])));
+            var R = tl / Math.Tan(phi / 2);
+            var S = v - a * tl; var E = v + c * tl;
+            var nrm = (c - a * cos).Normalize();
+            var C = S + nrm * R;
+            var ax = a.Cross(c).Normalize();
+            int k = Math.Max(2, (int)Math.Ceiling(phi / (d == DetailLevel.Leve ? 0.5 : d == DetailLevel.Alto ? 0.15 : 0.3)));
+            for (int j = 0; j <= k; j++)
+            {
+                var ang = phi * j / k;
+                var r0 = S - C;
+                // Rodrigues: gira r0 em torno de ax
+                var rot = r0 * Math.Cos(ang) + ax.Cross(r0) * Math.Sin(ang) + ax * ax.Dot(r0) * (1 - Math.Cos(ang));
+                res.Add(C + rot);
+            }
+            sockets.Add((S, a));
+            sockets.Add((E, -c));
+        }
+        res.Add(path[^1]);
+        return res;
     }
 
     static string BiggerGutter(Catalog.Catalog cat, GutterSpec g, DrainageSettings s, double need)

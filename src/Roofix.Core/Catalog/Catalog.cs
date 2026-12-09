@@ -134,12 +134,26 @@ public sealed class GutterSpec
     public override string ToString() => Name;
 }
 
+public enum DownpipeShape { Redondo, Retangular }
+
+/// <summary>Condutor vertical (tubo de queda). Dimensões externas em metros.</summary>
 public sealed class DownpipeSpec
 {
     public string Name { get; set; }
+    public DownpipeShape Shape { get; set; } = DownpipeShape.Redondo;
+    /// <summary>Redondo: diâmetro externo. Retangular: largura (paralela à parede).</summary>
     public double DiameterM { get; set; }
+    /// <summary>Retangular: profundidade (perpendicular à parede). 0 no redondo.</summary>
+    public double DepthM { get; set; }
     public string Material { get; set; }
-    public double SectionCm2 => Math.PI * Math.Pow(DiameterM * 100 / 2, 2);
+    /// <summary>Cor de referência (#RRGGBB). Vazio = cor do material.</summary>
+    public string Color { get; set; }
+    /// <summary>Linha comercial / referência de catálogo.</summary>
+    public string Line { get; set; }
+    public bool IsRound => Shape == DownpipeShape.Redondo || DepthM <= 0;
+    /// <summary>Medida perpendicular à parede.</summary>
+    public double Across => IsRound ? DiameterM : DepthM;
+    public double SectionCm2 => IsRound ? Math.PI * Math.Pow(DiameterM * 100 / 2, 2) : DiameterM * DepthM * 1e4;
     public override string ToString() => Name;
 }
 

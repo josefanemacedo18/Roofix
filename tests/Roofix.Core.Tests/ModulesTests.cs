@@ -146,6 +146,78 @@ public class ModulesTests
     }
 
     [Fact]
+    public void Downpipes_go_where_the_user_clicked_with_real_fittings()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var t = new CoverTemplate();
+        t.Drainage.Bend = DownpipeBend.Joelho60;
+        t.Drainage.Foot = DownpipeFoot.JoelhoParaCaixa;
+        var eave = m.Edges.First(e => e.Type == EdgeType.Beiral);
+        var outward = Roofix.Core.Covering.RoofGeometryHelpers.OutwardOf(m, eave).Horizontal.Normalize();
+        var along = (eave.B - eave.A).Horizontal.Normalize();
+        // clique na parede, 0,5 m para dentro do beiral e 1 m abaixo, a 2 m da ponta
+        var click = eave.A + along * 2.0 - outward * 0.5 - Vec3.UnitZ * 1.0;
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat, new ToolInput { Points = new() { (eave.A + eave.B) * 0.5 }, Downpipes = new() { click } });
+        Dump(dr); AssertGeometryValid(dr);
+        var cond = dr.Elements.Where(e => e.Role == "Condutor").ToList();
+        Assert.Single(cond);
+        var pipe = cond[0].Parts.Single(p => p.Kind == ShapeKind.Sweep);
+        // o trecho vertical fica junto à parede clicada (folga + meio diâmetro), na posição clicada ao longo do beiral
+        var dp = Cat.Downpipe(t.Drainage.Downpipe);
+        var vertical = new List<Vec3>();
+        for (int i = 0; i + 1 < pipe.Path.Count; i++)
+        {
+            var a = pipe.Path[i]; var b = pipe.Path[i + 1];
+            if (a.Z - b.Z > 1.0 && (a - b).Horizontal.Length < 1e-6) { vertical.Add(a); vertical.Add(b); }
+        }
+        Assert.NotEmpty(vertical);
+        foreach (var v in vertical)
+        {
+            var inside = -(v - eave.A).Horizontal.Dot(outward);
+            Assert.InRange(inside, 0.5 - dp.Across / 2 - t.Drainage.WallGap - 0.01, 0.5 - dp.Across / 2 - t.Drainage.WallGap + 0.01);
+            Assert.InRange((v - eave.A).Horizontal.Dot(along), 1.98, 2.02);
+        }
+        Assert.Contains(cond[0].Parts, p => p.Role == "Caixa de areia");
+        Assert.Contains(cond[0].Parts, p => p.Role == "Braçadeira");
+        double Q(string k) => dr.Items.Where(i => i.Item == k).Sum(i => i.Qty);
+        Assert.Equal(2, Q("Joelho 60° de condutor"));
+        Assert.Equal(1, Q("Joelho 90° de condutor"));
+        Assert.Equal(1, Q("Caixa de areia"));
+        Assert.True(Q("Braçadeira de condutor") >= 2);
+        // braçadeiras a no máximo 1,5 m
+        var clamps = cond[0].Parts.Where(p => p.Role == "Braçadeira" && p.Kind == ShapeKind.Member).Select(p => p.Start.Z).OrderBy(z => z).ToList();
+        for (int i = 1; i < clamps.Count; i++) Assert.True(clamps[i] - clamps[i - 1] <= 1.5 + 1e-6);
+        // ponto longe de qualquer calha: avisa e ignora
+        var far = RoofixEngine.Run(Tools.Drenagem, m, t, Cat, new ToolInput { Downpipes = new() { new Vec3(50, 50, 0) } });
+        Assert.Contains(far.Issues, i => i.Code == "CONDUTOR_PONTO");
+    }
+
+    [Fact]
+    public void Rectangular_downpipe_and_platibanda_gutter_with_counterflashing()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var t = new CoverTemplate();
+        t.Drainage.Downpipe = "Condutor PVC retangular 10×6,5";
+        t.Drainage.Gutter = "Platibanda (caixa) galvanizada 30×20";
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
+        AssertGeometryValid(dr);
+        Assert.Contains(dr.Elements.SelectMany(e => e.Parts ?? new()), p => p.Role == "Contrarufo");
+        Assert.True(dr.Items.Where(i => i.Item == "Contrarufo").Sum(i => i.Qty) > 0);
+        var mb = new MeshBuilder(Cat);
+        foreach (var e in dr.Elements.Where(e => e.Role == "Condutor"))
+            Assert.All(mb.Build(e), part => Assert.True(part.Mesh.Volume() > 0));
+        // cabeceira da calha de platibanda fecha a boca inteira (retângulo, não triângulo)
+        var cap = Sections.GutterCap(Cat.Gutter(t.Drainage.Gutter), DetailLevel.Normal);
+        Assert.InRange(Math.Abs(Poly2.Area(cap)), 0.30 * 0.20 * 0.95, 0.30 * 0.20 * 1.05);
+        // PVC: suportes a no máximo 60 cm
+        t.Drainage.Gutter = "Meia-cana PVC 170 mm";
+        var pv = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
+        var sup = pv.Elements.Where(e => e.Role == "Suporte de calha").SelectMany(e => e.Parts).Count();
+        var len = pv.Elements.Where(e => e.Role == "Calha").Sum(e => e.LengthM);
+        Assert.True(sup >= len / 0.6, $"{sup} suportes em {len:0.0} m");
+    }
+
+    [Fact]
     public void Tile_quantity_is_counted_once()
     {
         var m = RoofSamples.Analyze(RoofSamples.Gable());

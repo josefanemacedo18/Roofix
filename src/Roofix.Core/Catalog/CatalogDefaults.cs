@@ -182,12 +182,24 @@ public static class CatalogDefaults
                 ThicknessM = 0.08, Color = "#9C9A96", BeadM = 0, BackFlangeM = 0, FrontDropM = 0, Manning = 0.013 },
         });
 
+        // condutores: PVC pluvial (branco/bege), chapa galvanizada, alumínio pintado e cobre; redondos e retangulares
+        DownpipeSpec D(string n, string mat, double w, double d, string color, string line) => new()
+        {
+            Name = n, Material = mat, DiameterM = w, DepthM = d, Shape = d > 0 ? DownpipeShape.Retangular : DownpipeShape.Redondo, Color = color, Line = line
+        };
         c.Downpipes.AddRange(new[]
         {
-            new DownpipeSpec { Name = "Condutor PVC Ø75", DiameterM = 0.075, Material = "PVC" },
-            new DownpipeSpec { Name = "Condutor PVC Ø100", DiameterM = 0.100, Material = "PVC" },
-            new DownpipeSpec { Name = "Condutor PVC Ø150", DiameterM = 0.150, Material = "PVC" },
-            new DownpipeSpec { Name = "Condutor galvanizado Ø100", DiameterM = 0.100, Material = "Aço galvanizado" },
+            D("Condutor PVC Ø75", "PVC", 0.075, 0, "#EDEDEA", "PVC pluvial DN75"),
+            D("Condutor PVC Ø88 (pluvial)", "PVC", 0.088, 0, "#EDEDEA", "PVC pluvial Ø88 (linhas de calha de PVC)"),
+            D("Condutor PVC Ø100", "PVC", 0.100, 0, "#EDEDEA", "PVC pluvial DN100"),
+            D("Condutor PVC Ø150", "PVC", 0.150, 0, "#EDEDEA", "PVC pluvial DN150"),
+            D("Condutor PVC retangular 10×6,5", "PVC", 0.100, 0.065, "#EDEDEA", "PVC pluvial retangular"),
+            D("Condutor PVC quadrado 6,5×6,5", "PVC", 0.065, 0.065, "#EDEDEA", "PVC pluvial quadrado (calha moldura)"),
+            D("Condutor galvanizado Ø75", "Aço galvanizado", 0.075, 0, "#B9BEC4", "Chapa galvanizada #26"),
+            D("Condutor galvanizado Ø100", "Aço galvanizado", 0.100, 0, "#B9BEC4", "Chapa galvanizada #26"),
+            D("Condutor galvanizado retangular 10×7", "Aço galvanizado", 0.100, 0.070, "#B9BEC4", "Chapa galvanizada #26"),
+            D("Condutor alumínio retangular 10×7,5 (branco)", "Alumínio", 0.100, 0.075, "#ECECE8", "Alumínio pintado"),
+            D("Condutor cobre Ø80", "Cobre", 0.080, 0, "#B87333", "Cobre"),
         });
 
         c.Layers.AddRange(new[]
@@ -245,8 +257,11 @@ public static class CatalogDefaults
             _ => g.Material switch { "PVC" => g.WidthM > 0.15 ? 75 : 60, "Alumínio" => 120, "Cobre" => 420, _ => g.WidthM > 0.15 ? 110 : 90 }
         });
         P("Condutor PVC Ø75", "m", 35); P("Condutor PVC Ø100", "m", 55); P("Condutor PVC Ø150", "m", 95); P("Condutor galvanizado Ø100", "m", 90);
+        P("Condutor PVC Ø88 (pluvial)", "m", 48); P("Condutor PVC retangular 10×6,5", "m", 60); P("Condutor PVC quadrado 6,5×6,5", "m", 45);
+        P("Condutor galvanizado Ø75", "m", 70); P("Condutor galvanizado retangular 10×7", "m", 95); P("Condutor alumínio retangular 10×7,5 (branco)", "m", 120); P("Condutor cobre Ø80", "m", 320);
         P("Suporte de calha", "un", 6); P("Tela de proteção de calha", "m", 18); P("Tirante de calha", "un", 9); P("Bocal de saída", "un", 25);
-        P("Curva de condutor", "un", 18); P("Braçadeira de condutor", "un", 7); P("Extravasor", "un", 40);
+        P("Curva de condutor", "un", 18); P("Curva 45° de condutor", "un", 16); P("Joelho 60° de condutor", "un", 15); P("Joelho 90° de condutor", "un", 14);
+        P("Luva de condutor", "un", 6); P("Caixa de areia", "un", 180); P("Contrarufo", "m", 45); P("Emenda de calha", "un", 12); P("Braçadeira de condutor", "un", 7); P("Extravasor", "un", 40);
         P("Rufo", "m", 55); P("Pingadeira", "m", 38); P("Testeira", "m", 30); P("Forro de beiral", "m²", 70); P("Rufo de rincão", "m", 65);
         P("Manta aluminizada", "m²", 9); P("Manta asfáltica aluminizada", "m²", 14); P("Membrana respirável", "m²", 12);
         P("Lã de vidro 50mm", "m²", 22); P("Lã de rocha 50mm", "m²", 38); P("EPS 30mm", "m²", 15); P("PU projetado 30mm", "m²", 65); P("Lã de vidro acústica 50mm", "m²", 30);

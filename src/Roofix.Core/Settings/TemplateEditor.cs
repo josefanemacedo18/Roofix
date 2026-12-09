@@ -126,6 +126,9 @@ public static class TemplateEditor
             ["FaceExternaDaParede"] = "Face externa da parede", ["ContornoDoBeiral"] = "Contorno do beiral", ["Chamine"] = "Chaminé",
             ["TuboAgua"] = "Tubo de água", ["ArCondicionado"] = "Ar-condicionado", ["Ventilacao"] = "Ventilação", ["Retrato"] = "Retrato", ["Paisagem"] = "Paisagem",
             ["Nenhuma"] = "Nenhuma", ["Pintura"] = "Pintura", ["Pregos"] = "Pregos", ["Parafusos"] = "Parafusos", ["Personalizado"] = "Personalizado",
+            ["Curva45"] = "Curva 45°", ["Joelho60"] = "Joelho 60°", ["Joelho90"] = "Joelho 90° (trecho horizontal)",
+            ["CurvaDeSaida"] = "Curva de saída (despeja afastado)", ["JoelhoParaCaixa"] = "Joelho 90° até a caixa de areia", ["CaixaDeAreia"] = "Direto na caixa de areia / ralo",
+            ["Livre"] = "Livre (sem arremate)",
         };
         if (map.TryGetValue(s, out var l)) return l;
         return System.Text.RegularExpressions.Regex.Replace(s, "(?<=[a-z])(?=[A-Z])", " ");

@@ -34,6 +34,8 @@ public sealed class ToolInfo
 public sealed class ToolInput
 {
     public List<Vec3> Points { get; set; } = new();
+    /// <summary>Calhas: pontos indicados para os condutores (na calha, no beiral ou na parede). Vazio = posição automática.</summary>
+    public List<Vec3> Downpipes { get; set; } = new();
     /// <summary>Cota de apoio (caixa d'água) em metros absolutos.</summary>
     public double BaseZ { get; set; } = double.NaN;
     /// <summary>Linhas de apoio extras (pares de pontos), ex.: tesouras existentes.</summary>
@@ -57,7 +59,7 @@ public static class Tools
             Description = "Escolha as peças (tesouras, terças, caibros, ripas, cumeeira, espigões, frechais, contraventamento). Cada peça é dimensionada (NBR 7190 / NBR 8800 / NBR 14762), recebe marca própria e vira uma família do Revit." },
         new() { Id = Drenagem, Label = "Calhas", Panel = "Calhas", SettingsName = nameof(CoverTemplate.Drainage), ForFlat = false, Input = InputKind.Bordas, SingleLot = false,
             Prompt = "Clique nas bordas do telhado que recebem calha (ESC sem clicar = todos os beirais).",
-            Description = "Calhas paramétricas (meia-cana, retangular, moldura, platibanda, alvenaria…) em 3D com caimento, cabeceiras, bocais, suportes e condutores, dimensionadas pela NBR 10844." },
+            Description = "Calhas suspensas (meia-cana, retangular, moldura, trapezoidal), de platibanda com contrarufo ou de alvenaria, com caimento, cabeceiras, bocais e suportes. Condutores redondos ou retangulares onde você clicar, com joelhos, curvas, luvas, braçadeiras e caixa de areia. Dimensionamento pela NBR 10844." },
         new() { Id = Laje, Label = "Laje impermeabilizada", Panel = "Laje", SettingsName = nameof(CoverTemplate.FlatRoof), ForSloped = false,
             Description = "Caimento, ralos, regularização e juntas; acrescenta impermeabilização e proteção às camadas do tipo da laje." },
         new() { Id = Platibanda, Label = "Platibanda", Panel = "Laje", SettingsName = nameof(CoverTemplate.Parapet),
@@ -132,7 +134,7 @@ public static class RoofixEngine
                 Tools.Estrutura => FramingGenerator.Generate(m, t.Framing, cat),
                 Tools.Cobertura => CoveringGenerator.Generate(m, t.Covering, cat, input.Points),
                 Tools.Cumeeira => RidgeGenerator.Generate(m, t.Ridge, t.Covering, cat),
-                Tools.Drenagem => DrainageGenerator.Generate(m, t.Drainage, cat, input.Points),
+                Tools.Drenagem => DrainageGenerator.Generate(m, t.Drainage, cat, input.Points, input.Downpipes),
                 Tools.Laje => FlatRoofGenerator.Generate(m, t.FlatRoof, cat),
                 Tools.Platibanda => ParapetGenerator.Generate(m, t.Parapet),
                 Tools.Lanternim => OpeningsGenerator.Lantern(m, t.Lantern),

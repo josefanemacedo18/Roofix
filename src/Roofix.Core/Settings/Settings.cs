@@ -314,8 +314,18 @@ public sealed class DrainageSettings : ToolSettings
     public double DownpipeCm2PerM2 { get; set; } = 1.0;
     [Field("Cota de chegada dos condutores", "Condutores", "Relativa ao nível de referência. NaN = térreo do projeto.", Unit = "m", Order = 13)]
     public double DownpipeBottom { get; set; } = double.NaN;
-    [Field("Condutor encostado na parede", "Condutores", "Desce do bocal, faz duas curvas de 45° e segue junto à parede (beiral com calha afastada da parede).", Order = 14)]
+    [Field("Condutor encostado na parede", "Condutores", "Desce do bocal, desvia até a parede com duas conexões e segue junto a ela (calha de beiral afastada da parede). Clique na parede ao indicar o condutor para fixar a face.", Order = 14)]
     public bool DownpipeToWall { get; set; } = true;
+    [Field("Conexão do desvio", "Condutores", "Peça usada nas duas mudanças de direção entre o bocal e a parede. Joelho 60° é o padrão das linhas de PVC pluvial; joelho 90° faz um trecho horizontal sob o beiral.", Order = 15)]
+    public DownpipeBend Bend { get; set; } = DownpipeBend.Joelho60;
+    [Field("Pé do condutor", "Condutores", "Arremate na chegada: curva de saída (despeja afastado da parede), joelho 90° enterrado até a caixa de areia, direto na caixa/ralo ou livre.", Order = 16)]
+    public DownpipeFoot Foot { get; set; } = DownpipeFoot.CurvaDeSaida;
+    [Field("Braçadeiras a cada", "Condutores", "Espaçamento máximo das abraçadeiras no trecho vertical (fabricantes de PVC: até 1,5 m).", Unit = "m", Min = 0.5, Max = 3, Order = 18)]
+    public double ClampSpacing { get; set; } = 1.5;
+    [Field("Folga do condutor à parede", "Condutores", "Distância livre entre a face do condutor e a parede.", Unit = "m", Min = 0, Max = 0.2, Order = 19, Advanced = true)]
+    public double WallGap { get; set; } = 0.025;
+    [Field("Comprimento da barra", "Condutores", "Barras comerciais (3 m no PVC): define as luvas de emenda.", Unit = "m", Min = 1, Max = 6, Order = 19, Advanced = true)]
+    public double PipeLength { get; set; } = 3.0;
     [Field("Modelar suportes", "Acessórios", "Cria os suportes de calha.", Order = 20)]
     public bool ModelSupports { get; set; } = true;
     [Field("Espaçamento dos suportes", "Acessórios", "Distância entre suportes.", Unit = "m", Min = 0.3, Max = 2, Order = 21)]
@@ -330,6 +340,8 @@ public sealed class DrainageSettings : ToolSettings
     public bool Flashings { get; set; } = true;
     [Field("Modelar rufos", "Rufos e acabamentos", "Cria os rufos no modelo.", Order = 31)]
     public bool ModelFlashings { get; set; } = true;
+    [Field("Contrarufo na calha de platibanda", "Rufos e acabamentos", "Chapa embutida na platibanda cobrindo a aba de encosto da calha (impede a água de escorrer por trás).", Order = 33)]
+    public bool Counterflashing { get; set; } = true;
     [Field("Desenvolvimento do rufo", "Rufos e acabamentos", "Largura da chapa do rufo.", Unit = "m", Min = 0.1, Max = 1.5, Order = 32)]
     public double FlashingWidth { get; set; } = 0.30;
     [Field("Beiral", "Rufos e acabamentos", "Largura do beiral.", Unit = "m", Min = 0, Max = 3, Order = 36)]
@@ -337,6 +349,9 @@ public sealed class DrainageSettings : ToolSettings
     [Field("Pingadeira de beiral", "Rufos e acabamentos", "Chapa de pingadeira ao longo dos beirais.", Order = 37)]
     public bool DripEdge { get; set; } = false;
 }
+
+public enum DownpipeBend { Curva45, Joelho60, Joelho90 }
+public enum DownpipeFoot { CurvaDeSaida, JoelhoParaCaixa, CaixaDeAreia, Livre }
 
 // ============================ M6 ============================
 public sealed class FlatRoofSettings : ToolSettings

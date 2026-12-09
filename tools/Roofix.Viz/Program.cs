@@ -7,6 +7,7 @@ using Roofix.Core.Generation;
 using Roofix.Core.Geometry;
 using Roofix.Core.Model;
 using Roofix.Core.Settings;
+using Roofix.Core.Covering;
 using Roofix.Core.Tests;
 
 // Uso: Roofix.Viz <pasta de saída> [exemplo ...]   (exemplos: gable hip L shed)
@@ -27,7 +28,25 @@ foreach (var name in names)
     if (name.Contains("-alto")) { t.Covering.Detail = DetailLevel.Alto; }
     var ids = RoofixEngine.DefaultSet(m);
     var sw = Stopwatch.StartNew();
+    if (name.Contains("-ret")) { t.Drainage.Downpipe = "Condutor PVC retangular 10×6,5"; t.Drainage.Gutter = "Moldura (americana) alumínio branca 13 cm"; t.Drainage.Foot = DownpipeFoot.JoelhoParaCaixa; }
+    if (name.Contains("-45")) { t.Drainage.Bend = DownpipeBend.Curva45; t.Drainage.Foot = DownpipeFoot.CaixaDeAreia; }
+    if (name.Contains("-plat")) t.Drainage.Gutter = "Platibanda (caixa) galvanizada 30×20";
     var results = RoofixEngine.RunSet(m, t, cat, ids);
+    if (name.Contains("-cond"))
+    {
+        // condutores indicados: um clique na parede a 0,8 m de cada ponta dos beirais
+        var pts = new List<Vec3>();
+        foreach (var e in m.EdgesOf(EdgeType.Beiral))
+        {
+            var o = RoofGeometryHelpers.OutwardOf(m, e).Horizontal.Normalize();
+            var dir = (e.B - e.A).Horizontal.Normalize();
+            if (e.Length < 2) continue;
+            pts.Add(e.A + dir * 0.8 - o * t.Framing.Overhang - Vec3.UnitZ * 1.0);
+        }
+        var i0 = results.FindIndex(r => r.Tool == Tools.Drenagem);
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, cat, new ToolInput { Downpipes = pts });
+        if (i0 >= 0) results[i0] = dr; else results.Add(dr);
+    }
     var genMs = sw.ElapsedMilliseconds;
     Console.WriteLine($"{name}: geração {genMs} ms");
     sw.Restart();

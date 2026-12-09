@@ -100,7 +100,12 @@ public static class Workflow
 
         var input = new ToolInput();
         if (picksOnRoof)
+        {
             input.Points = Picker.OnRoof(uidoc, roofs[0], main.Input == InputKind.Bordas, main.Prompt ?? "clique no telhado");
+            // calhas: em seguida, onde desce cada condutor (na calha, no beiral ou na parede logo abaixo)
+            if (main.Id == Tools.Drenagem)
+                input.Downpipes = Picker.Points(uidoc, "clique onde desce cada condutor — na parede abaixo do beiral, no beiral ou na calha (ESC sem clicar = posições automáticas)", single: false);
+        }
         else if (needsPoints)
         {
             input.Points = Picker.Points(uidoc, main.Prompt ?? "indique os pontos", single: main.Input == InputKind.Ponto);
@@ -142,6 +147,8 @@ public static class Workflow
         var desc = infos.Count == 1 ? main.Description : "Gera o conjunto selecionado respeitando as dependências: aberturas existentes (claraboias e aberturas nativas) são contornadas pela estrutura e pelas telhas; cargas de telhado verde entram na estrutura.";
         if (picksOnRoof) desc += input.Points.Count == 0 ? (main.Input == InputKind.Bordas ? "\nNenhuma borda clicada: todos os beirais (filtro de lados)." : "\nNenhuma água clicada: todas as águas.")
             : $"\n{input.Points.Count} {(main.Input == InputKind.Bordas ? "borda(s)" : "água(s)")} selecionada(s).";
+        if (main.Id == Tools.Drenagem && picksOnRoof)
+            desc += input.Downpipes.Count == 0 ? "\nCondutores: posições automáticas (NBR 10844)." : $"\n{input.Downpipes.Count} condutor(es) nas posições indicadas.";
         var win = new ToolWindow(title ?? (infos.Count == 1 ? main.Label : "Gerar cobertura completa"), desc + (targets.Count > 1 ? $"\n{targets.Count} telhados selecionados." : ""),
             template, sections, Compute, Choices(doc), ProfileSize);
         if (Theme.ShowModal(win, app.MainWindowHandle) != true || last == null) return Result.Cancelled;
@@ -183,6 +190,7 @@ public static class Workflow
                         if (info != null && info.Input != InputKind.Nenhuma)
                         {
                             lot.Points = pts.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+                            if (r.Tool == Tools.Drenagem && picksOnRoof) lot.Points.AddRange(input.Downpipes.Select(p => new[] { p.X, p.Y, p.Z, DownpipeFlag }));
                             lot.BaseZ = input.BaseZ;
                         }
                         var rep = LotService.Apply(doc, pd, lot, r, tg2.Roof, f, r.Tool == Tools.Estrutura ? baker : null);
@@ -244,7 +252,7 @@ public static class Workflow
         var rep = new ApplyReport();
         foreach (var old in pd.Lots.Where(l => l.Tool == tool && l.RoofId == roof.UniqueId).ToList())
         {
-            var oldPts = old.Points.Where(p => p != null && p.Length >= 3).Select(p => new Vec3(p[0], p[1], p[2])).ToList();
+            var oldPts = EdgePoints(old.Points);
             var oldT = CoverTemplate.FromJson(old.TemplateJson);
             var (changed, empty, rest) = RoofixEngine.Remaining(tool, m, oldT, oldPts, newPts, newT);
             if (!changed) continue;
@@ -253,12 +261,19 @@ public static class Workflow
                 rep.Deleted += LotService.Delete(doc, pd, old, keepLocked: true);
                 continue;
             }
-            old.Points = rest.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+            // os condutores indicados ficam: os que não caem nas bordas restantes são ignorados na geração
+            old.Points = rest.Select(p => new[] { p.X, p.Y, p.Z }).Concat(old.Points.Where(IsDownpipe)).ToList();
             Merge(rep, Regenerate(doc, new[] { old }, pd));
             rep.Messages.Add($"{old.Label}: ficou só com as {(tool == Tools.Drenagem ? "bordas" : "águas")} que o novo lote não cobre.");
         }
         return rep;
     }
+
+    /// <summary>Marca, na 4ª coordenada, os pontos de condutor gravados no lote de calhas.</summary>
+    const double DownpipeFlag = 1;
+    static bool IsDownpipe(double[] p) => p != null && p.Length >= 4 && p[3] == DownpipeFlag;
+    static List<Vec3> EdgePoints(List<double[]> pts) =>
+        (pts ?? new()).Where(p => p != null && p.Length >= 3 && !IsDownpipe(p)).Select(p => new Vec3(p[0], p[1], p[2])).ToList();
 
     static IEnumerable<KeyValuePair<string, string>> TemplateFlatten(CoverTemplate t)
     {
@@ -308,7 +323,11 @@ public static class Workflow
         GenResult r;
         if (info != null && info.Input != InputKind.Nenhuma)
         {
-            var input = new ToolInput { Points = lot.Points.Where(p => p != null && p.Length >= 3).Select(p => new Vec3(p[0], p[1], p[2])).ToList(), BaseZ = lot.BaseZ };
+            var input = new ToolInput
+            {
+                Points = EdgePoints(lot.Points), BaseZ = lot.BaseZ,
+                Downpipes = lot.Points.Where(IsDownpipe).Select(p => new Vec3(p[0], p[1], p[2])).ToList()
+            };
             if (input.Points.Count == 0 && info.Input is not (InputKind.Aguas or InputKind.Bordas)) return (roof, t, null, $"{lot.Label}: pontos não registrados; lote mantido.");
             input.SupportLines.AddRange(SupportLines(existing));
             r = RoofixEngine.Run(lot.Tool, m, t, Session.Catalog, input, existing.LastOrDefault(x => x.Tool == Tools.Estrutura));
