@@ -4,7 +4,7 @@
     <Name>Roofix</Name>
     <Assembly>Roofix\Roofix.dll</Assembly>
     <FullClassName>Roofix.Revit.App</FullClassName>
-    <ClientId>6c3e0f55-8e2b-4b7a-9d41-5a0f2c0e9001</ClientId>
+    <AddInId>6c3e0f55-8e2b-4b7a-9d41-5a0f2c0e9001</AddInId>
     <VendorId>ROOFIX</VendorId>
     <VendorDescription>Roofix - geração de coberturas para Revit</VendorDescription>
   </AddIn>

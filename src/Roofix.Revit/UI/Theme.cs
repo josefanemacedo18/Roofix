@@ -73,7 +73,7 @@ public static class Theme
     {
         var d = new DockPanel { LastChildFill = false, Margin = new Thickness(10, 8, 10, 10) };
         foreach (var r in right) { DockPanel.SetDock(r, Dock.Right); }
-        foreach (var r in right.Reverse()) d.Children.Add(r);
+        foreach (var r in Enumerable.Reverse(right)) d.Children.Add(r);
         return d;
     }
 
