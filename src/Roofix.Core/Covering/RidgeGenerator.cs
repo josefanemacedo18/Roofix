@@ -133,8 +133,8 @@ public static class RidgeGenerator
         if (continuous) r.Item("Cumeeira", "Cumeeira metálica", "m", metalLen * 1.05, "Cumeeira metálica");
         else
         {
-            r.Item("Cumeeira", tile.Family is TileFamily.Ceramica or TileFamily.Concreto ? "Cumeeira (peça)" : "Cumeeira (chapa)", "un", ridgePieces * 1.03, "Cumeeira (peça)");
-            r.Item("Cumeeira", tile.Family is TileFamily.Ceramica or TileFamily.Concreto ? "Espigão (peça)" : "Espigão (chapa)", "un", hipPieces * 1.03, "Espigão (peça)");
+            r.Item("Cumeeira", tile.Family is TileFamily.Ceramica or TileFamily.Concreto ? "Cumeeira (peça)" : "Cumeeira (chapa)", "un", Math.Ceiling(ridgePieces * 1.03), "Cumeeira (peça)");
+            r.Item("Cumeeira", tile.Family is TileFamily.Ceramica or TileFamily.Concreto ? "Espigão (peça)" : "Espigão (chapa)", "un", Math.Ceiling(hipPieces * 1.03), "Espigão (peça)");
         }
         r.Item("Cumeeira", "Arremate de ponta", "un", caps);
         if (mortarVol > 0) r.Item("Cumeeira", "Argamassa de emboço", "m³", mortarVol * 1.15);

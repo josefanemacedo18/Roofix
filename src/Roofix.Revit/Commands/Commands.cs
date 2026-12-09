@@ -571,6 +571,14 @@ public sealed class CmdCorte : RoofixCommand
             tpl.Detail, Workflow.Choices(doc));
         if (Theme.ShowModal(w, app.MainWindowHandle) != true) return Result.Cancelled;
         var s = tpl.Detail;
+        // beiral real deste telhado: o do lote de madeiramento, se houver
+        var overhang = tpl.Framing.Overhang;
+        try
+        {
+            var fl = LotService.FindSingle(pd, Tools.Estrutura, roof.UniqueId);
+            if (fl?.TemplateJson != null) overhang = CoverTemplate.FromJson(fl.TemplateJson).Framing.Overhang;
+        }
+        catch { }
 
         var prompt = s.Cut switch
         {
@@ -610,7 +618,7 @@ public sealed class CmdCorte : RoofixCommand
         switch (s.Cut)
         {
             case DetailCut.Beiral:
-                x0 = -(tpl.Framing.Overhang + 0.6 + mg); x1 = 0.35 + mg;
+                x0 = -(Math.Max(overhang, 0) + 0.6 + mg); x1 = 0.35 + mg;
                 y0 = ez - 0.7 - mg; y1 = ez + 0.35 + mg;
                 break;
             case DetailCut.Cumeeira:
@@ -673,6 +681,9 @@ public sealed class CmdCorte : RoofixCommand
                     BuiltInCategory.OST_ReferenceViewer, BuiltInCategory.OST_SectionBox })
                     try { var c = Category.GetCategory(doc, bic); if (c != null && vs.CanCategoryBeHidden(c.Id)) vs.SetCategoryHidden(c.Id, true); } catch { }
             view = vs;
+            // guarda as escolhas do corte para a próxima vez
+            pd.TemplateJson = tpl.ToJson();
+            Storage.Save(doc, pd);
             tr.Commit();
         }
         try { uidoc.ActiveView = view; } catch { uidoc.RequestViewChange(view); }

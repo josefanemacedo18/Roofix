@@ -14,6 +14,8 @@ public sealed class ShapeFactory
     readonly double _minEdgeFt;
     public int Simplified { get; private set; }
     public int Failed { get; private set; }
+    /// <summary>Partes de conjuntos (fiadas, segmentos de calha…) que o Revit recusou e ficaram de fora.</summary>
+    public int PartsOmitted { get; private set; }
 
     public ShapeFactory(Document doc, CoreCatalog cat)
     {
@@ -73,34 +75,49 @@ public sealed class ShapeFactory
             Solid s = null;
             try { s = BuildSolid(part, opts, withCuts: true); } catch { }
             if (!Valid(s)) { try { s = BuildSolid(part, opts, withCuts: false); if (Valid(s)) Simplified++; } catch { s = null; } }
-            if (!Valid(s)) { failed++; continue; }
-            if (part.ClipPolygon != null && part.ClipPolygon.Count >= 3)
+            bool clip = part.ClipPolygon != null && part.ClipPolygon.Count >= 3;
+            if (!Valid(s))
             {
-                var clipped = Clip(s, part, opts);
-                if (clipped == null) { failed++; continue; }
+                // fiada recortada que não pôde ser modelada: placa com o contorno já recortado
+                s = clip ? FlatBand(part, opts) : null;
+                if (Valid(s)) { Simplified++; list.Add(s); } else failed++;
+                continue;
+            }
+            if (clip)
+            {
+                bool outside;
+                var clipped = Clip(s, part, opts, out outside);
+                if (clipped == null)
+                {
+                    if (outside) continue; // a fiada inteira está fora da água
+                    clipped = FlatBand(part, opts);
+                    if (!Valid(clipped)) { failed++; continue; }
+                    Simplified++;
+                }
                 s = clipped;
             }
             list.Add(s);
         }
-        if (failed > 0) Simplified += failed;
+        PartsOmitted += failed;
         if (list.Count == 0) { Failed++; return null; }
         return list;
     }
 
-    Solid Clip(Solid s, GenElement part, SolidOptions o)
+    /// <summary>Recorta a parte pelo prisma da água. Retorna null se o recorte falhou (<paramref name="outside"/> = a parte está toda fora).</summary>
+    Solid Clip(Solid s, GenElement part, SolidOptions o, out bool outside)
     {
-        var n = part.ClipNormal.IsZero() ? Core.Analysis.RoofAnalyzer.NewellNormal(part.ClipPolygon).Normalize() : part.ClipNormal.Normalize();
+        outside = false;
+        var n = ClipNormal(part);
         var depth = Math.Max(part.ClipDepth, 0.05);
         try
         {
             var prism = Prism(part.ClipPolygon, n, depth, o);
-            if (prism != null)
-            {
-                var r = BooleanOperationsUtils.ExecuteBooleanOperation(s, prism, BooleanOperationsType.Intersect);
-                if (Valid(r)) s = r; else return null; // a fiada inteira está fora da água
-            }
+            if (prism == null) return null;
+            var r = BooleanOperationsUtils.ExecuteBooleanOperation(s, prism, BooleanOperationsType.Intersect);
+            if (!Valid(r)) { outside = true; return null; }
+            s = r;
         }
-        catch { /* sem recorte: mantém a fiada retangular */ }
+        catch { return null; } // a fiada retangular passaria por cima da água vizinha: melhor a placa recortada
         foreach (var h in part.ClipHoles ?? new())
         {
             if (h == null || h.Count < 3) continue;
@@ -114,6 +131,29 @@ public sealed class ShapeFactory
             catch { }
         }
         return s;
+    }
+
+    static Vec3 ClipNormal(GenElement part) =>
+        part.ClipNormal.IsZero() ? Core.Analysis.RoofAnalyzer.NewellNormal(part.ClipPolygon).Normalize() : part.ClipNormal.Normalize();
+
+    /// <summary>Versão simplificada de uma fiada recortada: placa plana com o contorno recortado, na altura e espessura do perfil.</summary>
+    Solid FlatBand(GenElement part, SolidOptions o)
+    {
+        try
+        {
+            var n = ClipNormal(part);
+            if (n.IsZero()) return null;
+            double y0 = 0, y1 = 0.01;
+            var pts = part.CustomProfile?.SelectMany(l => l).ToList();
+            if (pts != null && pts.Count > 0) { y0 = pts.Min(p => p.Y); y1 = pts.Max(p => p.Y); }
+            var axis = (part.End - part.Start).Normalize();
+            var up = Gen.UpFor(axis, part.Up.IsZero() ? Vec3.UnitZ : part.Up); // como em Member
+            // cota da face inferior do perfil em relação ao plano do contorno
+            var baseOff = (part.Start + up * y0 - part.ClipPolygon[0]).Dot(n);
+            var poly = part.ClipPolygon.Select(p => p + n * baseOff).ToList();
+            return Slab(poly, part.ClipHoles?.Select(h => h.Select(p => p + n * baseOff).ToList()).ToList(), n, Math.Max(y1 - y0, 0.004), o);
+        }
+        catch { return null; }
     }
 
     /// <summary>Prisma do polígono ao longo da normal, de −depth a +depth.</summary>
@@ -260,11 +300,19 @@ public sealed class ShapeFactory
         {
             case ShapeKind.Member:
             {
-                var prof = _cat.Profile(e.Profile);
-                var w = Math.Max(prof?.Width ?? 0.05, 0.005); var h = Math.Max(prof?.Depth ?? 0.05, 0.005);
                 var axis = (e.End - e.Start).Normalize();
                 var up = Gen.UpFor(axis, e.Up.IsZero() ? Vec3.UnitZ : e.Up);
                 var side = Gen.SideFor(axis, up);
+                var custom = e.CustomProfile?.Where(l => l != null).SelectMany(l => l).ToList();
+                if (custom != null && custom.Count >= 3)
+                {
+                    // perfil próprio (calha, cumeeira, telha): caixa envolvente do perfil, no lugar certo
+                    double x0 = custom.Min(p => p.X), x1 = custom.Max(p => p.X), y0 = custom.Min(p => p.Y), y1 = custom.Max(p => p.Y);
+                    var c = (e.Start + e.End) * 0.5 + side * ((x0 + x1) / 2) + up * ((y0 + y1) / 2);
+                    return Box(c, axis, side, e.Start.DistanceTo(e.End), Math.Max(x1 - x0, 0.003), Math.Max(y1 - y0, 0.003), o);
+                }
+                var prof = _cat.Profile(e.Profile);
+                var w = Math.Max(prof?.Width ?? 0.05, 0.005); var h = Math.Max(prof?.Depth ?? 0.05, 0.005);
                 return Box((e.Start + e.End) * 0.5, axis, side, e.Start.DistanceTo(e.End), w, h, o);
             }
             case ShapeKind.Slab:

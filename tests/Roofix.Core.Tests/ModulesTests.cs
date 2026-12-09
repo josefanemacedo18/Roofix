@@ -146,6 +146,71 @@ public class ModulesTests
     }
 
     [Fact]
+    public void Tile_quantity_is_counted_once()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var t = new CoverTemplate();
+        var cov = RoofixEngine.Run(Tools.Cobertura, m, t, Cat);
+        var tile = Cat.Tile(t.Covering.Tile);
+        var tk = QuantityEngine.Build(cov.Elements, cov.Items, Cat, t.General, m.TotalArea);
+        var line = tk.Lines.Single(l => l.Item == tile.Name);
+        var area = m.Planes.Where(p => !p.IsFlat).Sum(p => p.Area);
+        Assert.Equal(area * tile.UnitsPerM2 * (1 + t.Covering.WastePct / 100), line.Qty, 3);
+    }
+
+    [Fact]
+    public void Lost_or_flat_selection_never_spreads_to_whole_roof()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Hip());
+        var t = new CoverTemplate();
+        // pontos de um telhado antigo, fora do atual: nada é gerado e o lote deve ser mantido
+        var far = new List<Vec3> { new(50, 50, 3) };
+        var cov = RoofixEngine.Run(Tools.Cobertura, m, t, Cat, new ToolInput { Points = far });
+        Dump(cov);
+        Assert.Empty(cov.Elements);
+        Assert.Contains(cov.Issues, i => i.Code == "SELECAO_PERDIDA" && i.Level == IssueLevel.Erro);
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat, new ToolInput { Points = far });
+        Assert.DoesNotContain(dr.Elements, e => e.Role == "Calha");
+        Assert.Contains(dr.Issues, i => i.Code == "SELECAO_PERDIDA" && i.Level == IssueLevel.Erro);
+        // clique em laje plana: ignorado com aviso, sem telhas
+        var flat = RoofSamples.Analyze(RoofSamples.Flat());
+        var fp = flat.Planes[0];
+        var onFlat = RoofixEngine.Run(Tools.Cobertura, flat, t, Cat, new ToolInput { Points = new() { RoofixEngine.PointOn(fp) } });
+        Assert.Empty(onFlat.Elements);
+        Assert.Contains(onFlat.Issues, i => i.Code == "COB_AGUA_PLANA");
+    }
+
+    [Fact]
+    public void Eave_pick_on_lower_fascia_edge_is_accepted()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var eave = m.Edges.First(e => e.Type == EdgeType.Beiral);
+        var inward = -Roofix.Core.Covering.RoofGeometryHelpers.OutwardOf(m, eave);
+        // aresta inferior de um telhado de 30 cm com corte em esquadro: mais baixa e um pouco para dentro
+        var low = (eave.A + eave.B) * 0.5 + inward * 0.09 - Vec3.UnitZ * 0.29;
+        var issues = new List<Issue>();
+        var sel = Roofix.Core.Drainage.DrainageGenerator.SelectedEdges(m, new CoverTemplate().Drainage, new List<Vec3> { low }, issues);
+        Assert.Single(sel);
+        Assert.Same(eave, sel[0]);
+    }
+
+    [Fact]
+    public void Section_advisor_never_calls_a_failing_section_ideal()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Hip(24, 14));
+        var t = new CoverTemplate();
+        t.Framing.Sections = SectionMode.Indicar;
+        var r = RoofixEngine.Run(Tools.Estrutura, m, t, Cat);
+        Dump(r);
+        foreach (var kv in r.Summary.Where(k => k.Key.StartsWith("Seção ideal")))
+        {
+            if (kv.Value.StartsWith("nenhuma")) { Assert.Contains(r.Issues, i => i.Code == "SECAO_INSUFICIENTE"); continue; }
+            var pct = double.Parse(System.Text.RegularExpressions.Regex.Match(kv.Value, @"\((\d+)%\)").Groups[1].Value);
+            Assert.True(pct <= 100, $"{kv.Key}: {kv.Value}");
+        }
+    }
+
+    [Fact]
     public void New_selection_takes_waters_and_edges_from_older_lots()
     {
         var m = RoofSamples.Analyze(RoofSamples.Hip());

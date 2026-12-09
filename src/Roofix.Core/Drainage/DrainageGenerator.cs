@@ -94,25 +94,30 @@ public static class DrainageGenerator
         if (points == null || points.Count == 0)
             return m.EdgesOf(EdgeType.Beiral).Where(e => (s.Sides & RoofGeometryHelpers.SideOf(m.Plane(e.PlaneIds[0]).Downhill)) != 0).ToList();
         var sel = new List<RoofEdge>();
+        int lost = 0;
         foreach (var pt in points)
         {
+            // distância em planta + metade da diferença de cota: aceita a aresta inferior da testeira em telhados espessos
             RoofEdge best = null; double bd = 0.6;
             foreach (var e in candidates)
             {
                 var d = DistToSegment(pt, e.A, e.B);
                 if (d < bd) { bd = d; best = e; }
             }
-            if (best == null) issues.Add(Issue.Warn("CALHA_BORDA", $"O ponto ({pt.X:0.00}; {pt.Y:0.00}) não está numa borda horizontal (beiral) do telhado: ignorado."));
+            if (best == null) { lost++; issues.Add(Issue.Warn("CALHA_BORDA", $"O ponto ({pt.X:0.00}; {pt.Y:0.00}) não está numa borda horizontal (beiral) do telhado: ignorado.")); }
             else if (!sel.Contains(best)) sel.Add(best);
         }
+        if (sel.Count == 0 && lost > 0)
+            issues.Add(Issue.Error("SELECAO_PERDIDA", "Nenhuma das bordas escolhidas existe mais no telhado: o lote foi mantido como estava.", "Use a ferramenta Calhas novamente e clique nos beirais."));
         return sel;
     }
 
     static double DistToSegment(Vec3 p, Vec3 a, Vec3 b)
     {
-        var ab = b - a; var l2 = ab.LengthSq;
-        var t = l2 < 1e-12 ? 0 : Math.Clamp((p - a).Dot(ab) / l2, 0, 1);
-        return p.DistanceTo(a + ab * t);
+        var ab = (b - a).Horizontal; var l2 = ab.LengthSq;
+        var t = l2 < 1e-12 ? 0 : Math.Clamp((p - a).Horizontal.Dot(ab) / l2, 0, 1);
+        var q = a + (b - a) * t;
+        return (p - q).Horizontal.Length + Math.Abs(p.Z - q.Z) * 0.5;
     }
 
     public static GenResult Generate(RoofModel m, DrainageSettings s, Catalog.Catalog cat, IReadOnlyList<Vec3> points = null)

@@ -47,12 +47,16 @@ public static class RoofGeometryHelpers
 /// <summary>Telhas (3D ou textura) nas águas escolhidas, subcobertura, isolantes e arremate de aberturas existentes.</summary>
 public static class CoveringGenerator
 {
-    /// <summary>Águas escolhidas pelos pontos clicados (nenhum ponto = todas as inclinadas).</summary>
-    public static List<RoofPlane> SelectedPlanes(RoofModel m, IReadOnlyList<Vec3> points)
+    /// <summary>
+    /// Águas escolhidas pelos pontos clicados (nenhum ponto = todas as inclinadas). Águas planas clicadas são ignoradas.
+    /// Se nenhum ponto cair mais numa água (o telhado mudou), retorna vazio: nunca amplia a escolha para o telhado todo.
+    /// </summary>
+    public static List<RoofPlane> SelectedPlanes(RoofModel m, IReadOnlyList<Vec3> points, List<Issue> issues = null)
     {
         var sloped = m.Planes.Where(p => !p.IsFlat).ToList();
         if (points == null || points.Count == 0) return sloped;
         var sel = new List<RoofPlane>();
+        int flat = 0, lost = 0;
         foreach (var pt in points)
         {
             // água cujo plano passa mais perto do ponto clicado, entre as que o contêm em planta
@@ -63,9 +67,13 @@ public static class CoveringGenerator
                 var d = Math.Abs(p.ZAt(pt.X, pt.Y) - pt.Z);
                 if (d < bd) { bd = d; best = p; }
             }
-            if (best != null && !sel.Contains(best)) sel.Add(best);
+            if (best == null || bd > 1.5) { lost++; continue; }
+            if (best.IsFlat) { flat++; continue; }
+            if (!sel.Contains(best)) sel.Add(best);
         }
-        return sel.Count > 0 ? sel : sloped;
+        if (flat > 0) issues?.Add(Issue.Warn("COB_AGUA_PLANA", $"{flat} clique(s) em água plana ignorado(s): telhas não se aplicam a águas planas.", "Use o módulo Laje para a parte plana."));
+        if (lost > 0) issues?.Add(Issue.Warn("SELECAO_PERDIDA", $"{lost} água(s) escolhida(s) não foram encontradas no telhado (ele foi alterado?).", "Use a ferramenta novamente e clique nas águas."));
+        return sel;
     }
 
     public static GenResult Generate(RoofModel m, CoveringSettings s, Catalog.Catalog cat, IReadOnlyList<Vec3> points = null)
@@ -74,10 +82,13 @@ public static class CoveringGenerator
         var tile = cat.Tile(s.Tile);
         if (tile == null) { r.Issues.Add(Issue.Error("SEM_TELHA", "Telha não encontrada no catálogo.")); return r; }
         var waste = 1 + s.WastePct / 100;
-        var planes = SelectedPlanes(m, points);
+        var planes = SelectedPlanes(m, points, r.Issues);
         if (planes.Count == 0)
         {
-            r.Issues.Add(Issue.Warn("COB_PLANA", "Não há águas inclinadas: telhas não se aplicam.", "Use o módulo Laje."));
+            if (points == null || points.Count == 0)
+                r.Issues.Add(Issue.Warn("COB_PLANA", "Não há águas inclinadas: telhas não se aplicam.", "Use o módulo Laje."));
+            else if (r.Issues.Any(i => i.Code == "SELECAO_PERDIDA"))
+                r.Issues.Add(Issue.Error("SELECAO_PERDIDA", "Nenhuma das águas escolhidas existe mais no telhado: o lote foi mantido como estava.", "Use a ferramenta Telhas novamente e clique nas águas."));
             return r;
         }
 
@@ -249,7 +260,7 @@ public static class CoveringGenerator
         el.Data["Telha"] = tile.Name;
         el.Data["Fiadas"] = parts.Count.ToString();
         el.Data["Galga"] = gauge.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-        el.Items.Add(new QuantityItem("Cobertura", tile.Name, tile.Unit, p.Area * tile.UnitsPerM2, tile.Name));
+        // a quantidade de telhas é lançada uma única vez em Generate (com perdas); não repetir aqui
         return el;
     }
 }

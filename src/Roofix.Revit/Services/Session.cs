@@ -139,6 +139,7 @@ public static class Picker
                     $"Roofix: {prompt} ({l.Count} {(edges ? "borda(s)" : "água(s)")}; ESC termina)");
                 if (r == null) continue;
                 var p = r.GlobalPoint;
+                bool fromGeometry = false; // ponto tirado da geometria (coordenadas da instância, não do projeto)
                 var geo = roof.GetGeometryObjectFromReference(r);
                 if (edges && geo is Edge ed)
                 {
@@ -146,6 +147,7 @@ public static class Picker
                     {
                         // ponto médio da borda (regenera igual mesmo se o clique foi perto da ponta)
                         p = ed.Evaluate(0.5);
+                        fromGeometry = true;
                     }
                     catch { }
                 }
@@ -153,10 +155,10 @@ public static class Picker
                 {
                     var bb = f.GetBoundingBox();
                     p = f.Evaluate((bb.Min + bb.Max) / 2);
+                    fromGeometry = true;
                 }
                 if (p == null) continue;
-                // águas em instâncias: o ponto da geometria precisa da transformação da instância
-                if (r.GlobalPoint == null && roof is FamilyInstance fi) p = fi.GetTransform().OfPoint(p);
+                if (fromGeometry && roof is FamilyInstance fi) p = fi.GetTransform().OfPoint(p);
                 var v = Conv.V(p);
                 if (!l.Any(x => x.DistanceTo(v) < 0.01)) l.Add(v);
                 picked.Add(r);

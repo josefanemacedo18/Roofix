@@ -104,7 +104,9 @@ public static class TextureService
     {
         var name = string.IsNullOrWhiteSpace(t.Material) ? $"Roofix {t.Tile} (textura)" : t.Material;
         if (!name.StartsWith("Roofix", StringComparison.Ordinal)) name = "Roofix " + name;
-        var key = $"{name}|{t.ModuleWidth:0.000}|{t.ModuleLength:0.000}";
+        // o módulo (galga) entra no nome: a mesma telha com outra galga precisa de outra hachura
+        name = $"{name} {t.ModuleWidth * 100:0.#}x{t.ModuleLength * 100:0.#}";
+        var key = name;
         if (cache.TryGetValue(key, out var id)) return id;
         var mat = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().FirstOrDefault(m => m.Name == name);
         if (mat == null)

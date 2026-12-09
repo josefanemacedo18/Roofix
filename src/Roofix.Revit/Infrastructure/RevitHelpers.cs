@@ -180,16 +180,38 @@ public static class Appearance
 
     /// <param name="bitmap">Imagem (PNG) aplicada como cor difusa; null = só a cor.</param>
     /// <param name="sizeX">Tamanho real da imagem (m) na direção X.</param>
+    /// <summary>Alternativa quando a biblioteca não tem o ativo "Generic": duplica uma aparência genérica que já está no projeto.</summary>
+    static AppearanceAssetElement DuplicateGenericFromProject(Document doc, string name)
+    {
+        foreach (var e in new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>())
+        {
+            try
+            {
+                var a = e.GetRenderingAsset();
+                if (a != null && a.FindByName(Autodesk.Revit.DB.Visual.Generic.GenericDiffuse) != null) return e.Duplicate(name);
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    /// <summary>Converte metros para a unidade do próprio ativo (polegada, cm, m… conforme o ativo).</summary>
+    static double InAssetUnits(Autodesk.Revit.DB.Visual.AssetPropertyDistance p, double meters)
+    {
+        try { return UnitUtils.ConvertFromInternalUnits(Conv.ToFt(meters), p.GetUnitTypeId()); }
+        catch { return Conv.ToFt(meters) * 12; } // padrão dos ativos: polegada
+    }
+
     public static void Assign(Document doc, Material mat, Color color, string bitmap, double sizeX, double sizeY)
     {
         try
         {
-            var g = Generic(doc);
-            if (g == null) return;
             var taken = new HashSet<string>(new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Select(e => e.Name));
             var name = mat.Name;
             for (int k = 2; taken.Contains(name); k++) name = $"{mat.Name} {k}";
-            var aae = AppearanceAssetElement.Create(doc, name, g);
+            var g = Generic(doc);
+            var aae = g != null ? AppearanceAssetElement.Create(doc, name, g) : DuplicateGenericFromProject(doc, name);
+            if (aae == null) return;
             mat.AppearanceAssetId = aae.Id;
             using var scope = new Autodesk.Revit.DB.Visual.AppearanceAssetEditScope(doc);
             var a = scope.Start(aae.Id);
@@ -206,9 +228,9 @@ public static class Appearance
                             if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.UnifiedbitmapBitmap) is Autodesk.Revit.DB.Visual.AssetPropertyString path && path.IsValidValue(bitmap))
                                 path.Value = bitmap;
                             if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.TextureRealWorldScaleX) is Autodesk.Revit.DB.Visual.AssetPropertyDistance sx && sizeX > 0)
-                                sx.Value = Conv.ToFt(sizeX) * 12; // a unidade padrão do ativo é polegada
+                                sx.Value = InAssetUnits(sx, sizeX);
                             if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.TextureRealWorldScaleY) is Autodesk.Revit.DB.Visual.AssetPropertyDistance sy && sizeY > 0)
-                                sy.Value = Conv.ToFt(sizeY) * 12;
+                                sy.Value = InAssetUnits(sy, sizeY);
                         }
                     }
                     catch { /* fica só a cor */ }

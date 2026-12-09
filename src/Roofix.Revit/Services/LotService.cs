@@ -9,7 +9,7 @@ namespace Roofix.Revit.Services;
 
 public sealed class ApplyReport
 {
-    public int Created, Updated, Kept, Deleted, Locked, Failed, Simplified, Natives;
+    public int Created, Updated, Kept, Deleted, Locked, Failed, Simplified, Natives, Omitted;
     /// <summary>O tipo do hospedeiro recebeu/perdeu camadas: a face superior pode ter mudado.</summary>
     public bool TypeChanged;
     public List<string> Messages { get; } = new();
@@ -22,7 +22,8 @@ public sealed class ApplyReport
         if (Deleted > 0) parts.Add($"{Deleted} removido(s)");
         if (Locked > 0) parts.Add($"{Locked} travado(s) preservado(s)");
         if (Natives > 0) parts.Add($"{Natives} elemento(s) nativo(s)");
-        if (Simplified > 0) parts.Add($"{Simplified} simplificado(s)");
+        if (Simplified > 0) parts.Add($"{Simplified} peça(s) simplificada(s)");
+        if (Omitted > 0) parts.Add($"{Omitted} parte(s) de conjunto omitida(s) (geometria recusada pelo Revit)");
         if (Failed > 0) parts.Add($"{Failed} com falha de geometria");
         return parts.Count == 0 ? "Nada a alterar." : string.Join(" · ", parts);
     }
@@ -155,6 +156,7 @@ public static class LotService
         if (host != null && (r.Textures.Count > 0 || lot.Painted?.Count > 0)) TextureService.Paint(doc, host, lot, r.Textures, rep);
 
         rep.Simplified = f.Simplified;
+        rep.Omitted = f.PartsOmitted;
         lot.ResultJson = ResultStore.Serialize(r);
         // camadas (laje, telhado verde, invertida) entram no tipo nativo do telhado/piso
         if (NativeCreator.ApplyLayers(doc, pd, host, rep)) rep.TypeChanged = true;

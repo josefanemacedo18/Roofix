@@ -274,17 +274,21 @@ public static class Workflow
     static void Merge(ApplyReport a, ApplyReport b)
     {
         a.Created += b.Created; a.Updated += b.Updated; a.Kept += b.Kept; a.Deleted += b.Deleted; a.Locked += b.Locked;
-        a.Failed += b.Failed; a.Natives += b.Natives; a.TypeChanged |= b.TypeChanged; a.Simplified = Math.Max(a.Simplified, b.Simplified);
+        a.Failed += b.Failed; a.Natives += b.Natives; a.TypeChanged |= b.TypeChanged; a.Simplified = Math.Max(a.Simplified, b.Simplified); a.Omitted = Math.Max(a.Omitted, b.Omitted);
         a.Messages.AddRange(b.Messages);
     }
 
     public static void ShowReport(string title, ApplyReport rep, List<GenResult> results)
     {
         var errors = results.SelectMany(r => r.Issues).Where(i => i.Level == IssueLevel.Erro).Select(i => "• " + i.Message).Distinct().Take(8).ToList();
+        // avisos de seleção explicam por que algo não foi gerado (água plana, borda que não é beiral…)
+        string[] selCodes = { "COB_AGUA_PLANA", "SELECAO_PERDIDA", "CALHA_BORDA", "SEM_CALHA", "COB_PLANA", "SEM_CUMEEIRA", "SECAO_INSUFICIENTE" };
+        var warns = results.SelectMany(r => r.Issues).Where(i => i.Level == IssueLevel.Atencao && selCodes.Contains(i.Code)).Select(i => "• " + i.Message).Distinct().Take(6).ToList();
         var td = new TaskDialog("Roofix")
         {
             MainInstruction = $"{title}: concluído",
-            MainContent = rep.ToString() + (errors.Count > 0 ? "\n\nPendências:\n" + string.Join("\n", errors) : ""),
+            MainContent = rep.ToString() + (errors.Count > 0 ? "\n\nPendências:\n" + string.Join("\n", errors) : "")
+                + (warns.Count > 0 ? "\n\nAvisos:\n" + string.Join("\n", warns) : ""),
             ExpandedContent = rep.Messages.Count > 0 ? string.Join("\n", rep.Messages.Take(30)) : null,
             FooterText = "Desfazer (Ctrl+Z) reverte toda a operação."
         };
@@ -308,6 +312,9 @@ public static class Workflow
             if (input.Points.Count == 0 && info.Input is not (InputKind.Aguas or InputKind.Bordas)) return (roof, t, null, $"{lot.Label}: pontos não registrados; lote mantido.");
             input.SupportLines.AddRange(SupportLines(existing));
             r = RoofixEngine.Run(lot.Tool, m, t, Session.Catalog, input, existing.LastOrDefault(x => x.Tool == Tools.Estrutura));
+            // águas/bordas escolhidas que sumiram (o telhado mudou): não apaga o que já existe
+            if (r != null && r.Elements.Count == 0 && r.Textures.Count == 0 && r.Issues.Any(i => i.Code == "SELECAO_PERDIDA" && i.Level == IssueLevel.Erro))
+                return (roof, t, null, $"{lot.Label}: as {(info.Input == InputKind.Bordas ? "bordas" : "águas")} escolhidas não existem mais no telhado; lote mantido. Use a ferramenta de novo para escolher.");
         }
         else r = RoofixEngine.RunSet(m, t, Session.Catalog, new[] { lot.Tool }, existing).FirstOrDefault();
         return (roof, t, r, null);

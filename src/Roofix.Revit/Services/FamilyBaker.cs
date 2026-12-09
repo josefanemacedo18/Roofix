@@ -146,8 +146,24 @@ public sealed class FamilyBaker
         return Clean($"{Prefix}{g.Role} {g.Profile} {len * 1000:0} mm {sig}");
     }
 
-    static string CacheDir => Path.Combine(Path.GetTempPath(), "Roofix", "Familias");
-    static string FileFor(string name) => Path.Combine(CacheDir, name + ".rfa");
+    /// <summary>
+    /// Pasta das famílias pré-criadas, separada por versão do Revit (um .rfa salvo no 2027 não abre no 2025)
+    /// e por versão do plugin (a geometria pode mudar entre versões).
+    /// </summary>
+    string CacheDir => Path.Combine(Path.GetTempPath(), "Roofix", "Familias",
+        $"R{_doc.Application.VersionNumber}-v{typeof(FamilyBaker).Assembly.GetName().Version?.ToString(3) ?? "0"}");
+    string FileFor(string name) => Path.Combine(CacheDir, name + ".rfa");
+
+    /// <summary>Limite de famílias novas por operação: telhados com muitas peças diferentes (espigões, rincões) ficam lentos.</summary>
+    public const int MaxNewFamilies = 150;
+    int _baked;
+
+    bool CanBake()
+    {
+        if (_baked < MaxNewFamilies) return true;
+        Problem = $"Limite de {MaxNewFamilies} famílias novas por operação atingido; as demais peças diferentes ficaram como forma direta (gere de novo para completar).";
+        return false;
+    }
 
     HashSet<string> _loaded;
     bool Loaded(string name)
@@ -170,6 +186,7 @@ public sealed class FamilyBaker
                 var local = Localize(g, out _);
                 var name = NameFor(g, local);
                 if (Loaded(name) || File.Exists(FileFor(name)) || _failed.Contains(name)) continue;
+                if (!CanBake()) return n;
                 var tpl = Template();
                 if (tpl == null) return n;
                 if (Bake(tpl, name, local) != null) n++; else _failed.Add(name);
@@ -192,6 +209,7 @@ public sealed class FamilyBaker
             var file = FileFor(name);
             if (!File.Exists(file))
             {
+                if (!CanBake()) return null; // não marca como falha: outra operação pode criar
                 var tpl = Template();
                 if (tpl == null) { _failed.Add(name); return null; }
                 file = Bake(tpl, name, local);
@@ -223,6 +241,7 @@ public sealed class FamilyBaker
     string Bake(string template, string name, GenElement local)
     {
         Document fd = null;
+        _baked++;
         try
         {
             var solids = _shapes.Build(local)?.OfType<Solid>().ToList();
