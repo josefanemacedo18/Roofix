@@ -95,7 +95,7 @@ public static class QuantityEngine
         6 => "6 · Telhamento, camadas e aberturas",
         7 => "7 · Calhas, condutores e rufos",
         8 => "8 · Forros e acabamentos",
-        9 => "9 · Segurança, equipamentos e SPDA",
+        9 => "9 · Acabamentos finais",
         _ => $"{s} · Outros"
     };
 

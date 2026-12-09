@@ -168,7 +168,7 @@ public sealed class AssistantWindow : Window
         Theme.Apply(this, "Assistente", 760, 720);
         var sp = new StackPanel { Margin = new Thickness(14) };
         sp.Children.Add(Theme.Title("Gerar cobertura completa"));
-        sp.Children.Add(Theme.Caption("Escolha um modelo pronto ou escreva o que quer — por exemplo: \"estrutura de aço leve com tesouras a cada 1,2 m, telha shingle, beiral de 80 cm e calhas só na frente\"."));
+        sp.Children.Add(Theme.Caption("Escolha um modelo pronto ou escreva o que quer — por exemplo: \"madeiramento com tesouras a cada 2,5 m, telha portuguesa, calha meia-cana PVC só na frente\". Telhas e calhas vão para todas as águas e beirais; para escolher águas ou bordas use as ferramentas Telhas e Calhas."));
         sp.Children.Add(Theme.Header("Modelo de cobertura"));
         _preset.Items.Add(new ComboBoxItem { Content = "Configurações atuais do projeto", Tag = current });
         foreach (var p in presets) _preset.Items.Add(new ComboBoxItem { Content = p.Name, Tag = p, ToolTip = p.Description });
@@ -188,7 +188,7 @@ public sealed class AssistantWindow : Window
         sp.Children.Add(Theme.Header("Ferramentas"));
         var def = new HashSet<string>(defaults);
         var wrap = new WrapPanel();
-        foreach (var t in Tools.All.Where(t => t.Input == InputKind.Nenhuma))
+        foreach (var t in Tools.All.Where(t => t.Input is InputKind.Nenhuma or InputKind.Aguas or InputKind.Bordas))
         {
             var cb = new CheckBox { Content = t.Label, IsChecked = def.Contains(t.Id), Width = 220, Margin = new Thickness(0, 3, 0, 3), ToolTip = t.Description, Tag = def.Contains(t.Id) };
             _checks[t.Id] = cb; wrap.Children.Add(cb);
@@ -210,40 +210,6 @@ public sealed class AssistantWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
         root.Children.Add(new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        Content = root;
-    }
-}
-
-/// <summary>Sugestões de otimização: compara alternativas de estrutura por custo e peso.</summary>
-public sealed class OptimizerWindow : Window
-{
-    public string Action { get; private set; }
-    public OptimizerWindow(List<Optimizer.Option> options, IEnumerable<Issue> hints)
-    {
-        Theme.Apply(this, "Sugerir alternativas", 900, 600);
-        var dg = new DataGrid { AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false, RowHeaderWidth = 0, SelectionMode = DataGridSelectionMode.Single, Margin = new Thickness(10, 0, 10, 0) };
-        void Col(string h, string path, double w = 0) => dg.Columns.Add(new DataGridTextColumn { Header = h, Binding = new System.Windows.Data.Binding(path), Width = w > 0 ? new DataGridLength(w) : new DataGridLength(1, DataGridLengthUnitType.Star) });
-        Col("Alternativa", "Titulo"); Col("Custo", "Custo", 130); Col("Economia", "Economia", 90); Col("Peso", "Peso", 100); Col("Utilização máx.", "Util", 110); Col("Situação", "Ok", 90);
-        var br = CultureInfo.GetCultureInfo("pt-BR");
-        dg.ItemsSource = options.Select(o => new
-        {
-            Titulo = o.Title, Custo = QuantityEngine.Money(o.Cost), Economia = $"{o.SavingPct:+0.0;-0.0;0}%", Peso = $"{o.MassKg:0} kg",
-            Util = $"{o.MaxUtil * 100:0}%", Ok = o.Valid ? "✔ atende" : "✖ reprovada", o.Action
-        }).ToList();
-        var bar = Theme.ButtonBar(Theme.Button("Fechar", (_, _) => DialogResult = false), Theme.Button("Aplicar alternativa", (_, _) =>
-        {
-            var sel = dg.SelectedItem;
-            var act = sel?.GetType().GetProperty("Action")?.GetValue(sel) as string;
-            if (string.IsNullOrEmpty(act)) { Theme.Inform("Selecione uma alternativa diferente da atual."); return; }
-            Action = act; DialogResult = true;
-        }, true, "Aplica a alternativa às configurações do projeto e abre a Estrutura"));
-        var top = new StackPanel { Margin = new Thickness(10) };
-        top.Children.Add(Theme.Caption("Cada alternativa foi gerada e verificada de verdade sobre o telhado selecionado. Ordenado: alternativas que atendem primeiro, da mais barata para a mais cara."));
-        top.Children.Add(Theme.IssueList(hints, null));
-        var root = new DockPanel();
-        DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
-        DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
-        root.Children.Add(dg);
         Content = root;
     }
 }
@@ -311,5 +277,26 @@ public sealed class TemplateWindow : Window
         w.Loaded += (_, _) => tb.Focus();
         w.ShowDialog();
         return res;
+    }
+}
+
+/// <summary>Janela simples com o editor de uma seção de configurações (OK / Cancelar).</summary>
+public sealed class SettingsWindow : Window
+{
+    public SettingsWindow(string title, string caption, ToolSettings target, Func<string, IEnumerable<string>> choices)
+    {
+        Theme.Apply(this, title, 520, 560);
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        sp.Children.Add(Theme.Title(title));
+        sp.Children.Add(Theme.Caption(caption));
+        sp.Children.Add(new SettingsEditor(target, choices, false));
+        var ok = Theme.Button("Continuar ›", (_, _) => DialogResult = true, true);
+        var cancel = Theme.Button("Cancelar", (_, _) => DialogResult = false);
+        cancel.IsCancel = true;
+        var bar = Theme.ButtonBar(cancel, ok);
+        var root = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
+        root.Children.Add(new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Content = root;
     }
 }

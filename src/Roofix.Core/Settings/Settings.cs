@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Roofix.Core.Generation;
 
 namespace Roofix.Core.Settings;
 
@@ -12,7 +13,7 @@ public sealed class FieldAttribute : Attribute
     public string Unit { get; set; }
     public double Min { get; set; } = double.NaN;
     public double Max { get; set; } = double.NaN;
-    /// <summary>Fonte de opções: "profiles", "profiles:Madeira", "tiles", "gutters", "downpipes", "layers:Forro", "wood", "steel", "pv", "tanks", "levels", "roofTypes", "wallTypes".</summary>
+    /// <summary>Fonte de opções: "profiles", "profiles:Madeira", "tiles", "gutters", "downpipes", "layers:Forro", "wood", "steel", "levels", "roofTypes", "wallTypes".</summary>
     public string Choices { get; set; }
     public bool Advanced { get; set; }
     public int Order { get; set; }
@@ -52,6 +53,9 @@ public static class Json
 
 // ============================ M1 ============================
 
+/// <summary>Como o gerador trata as seções das peças.</summary>
+public enum SectionMode { Manual, Indicar, Aplicar }
+
 public sealed class FramingSettings : ToolSettings
 {
     [Field("Sistema estrutural", "Sistema", "Ao trocar, os perfis padrão do sistema são aplicados.", Order = 1)]
@@ -64,6 +68,13 @@ public sealed class FramingSettings : ToolSettings
     public string Tile { get; set; } = "Cerâmica Romana";
     [Field("Beiral", "Sistema", "Distância horizontal do beiral até a linha de apoio (parede).", Unit = "m", Min = 0, Max = 3, Order = 5)]
     public double Overhang { get; set; } = 0.6;
+
+    [Field("Seção das peças", "Sistema", "Manual: usa os perfis escolhidos. Indicar: gera com os perfis escolhidos e informa a seção ideal de cada peça. Aplicar: usa automaticamente a menor seção que atende às verificações (NBR 7190 / NBR 8800 / NBR 14762).", Order = 6)]
+    public SectionMode Sections { get; set; } = SectionMode.Indicar;
+    [Field("Peças como famílias do Revit", "Sistema", "Cada peça diferente vira uma família 'Roofix …' (Modelo genérico com material paramétrico); peças iguais reaproveitam a família. Ripas, chapas e placas seguem como forma direta.", Order = 8)]
+    public bool AsFamilies { get; set; } = true;
+    [Field("Utilização alvo", "Sistema", "Folga desejada na seção ideal (1,00 = no limite).", Min = 0.5, Max = 1, Order = 7, Advanced = true)]
+    public double TargetUtilization { get; set; } = 0.90;
 
     [Field("Gerar tesouras/treliças", "Tesouras", "Desligado: terças apoiadas diretamente em paredes/oitões.", Order = 10)]
     public bool UseTrusses { get; set; } = true;
@@ -194,16 +205,24 @@ public sealed class FramingSettings : ToolSettings
 
 // ============================ M4 ============================
 
+public enum TileRepresentation { Telhas3D, Textura }
+
 public sealed class CoveringSettings : ToolSettings
 {
-    [Field("Telha", "Telhamento", "Define quantidade por m², inclinação mínima e peças especiais.", Choices = "tiles", Order = 1)]
+    [Field("Telha", "Telhas", "Modelo do catálogo: define perfil, galga, inclinação mínima, peso e peças por m².", Choices = "tiles", Order = 1)]
     public string Tile { get; set; } = "Cerâmica Romana";
-    [Field("Perda", "Telhamento", "Acréscimo para cortes e quebras.", Unit = "%", Min = 0, Max = 50, Order = 2)]
+    [Field("Representação", "Telhas", "Telhas 3D: fiadas com o perfil real (mais realista). Textura: material com o desenho da telha aplicado à face (mais leve).", Order = 2)]
+    public TileRepresentation Representation { get; set; } = TileRepresentation.Telhas3D;
+    [Field("Nível de detalhe", "Telhas", "Leve: menos pontos por onda (arquivo menor). Alto: curvas mais suaves para vistas próximas e renderização.", Order = 3)]
+    public DetailLevel Detail { get; set; } = DetailLevel.Normal;
+    [Field("Avanço da telha no beiral", "Telhas", "Quanto a primeira fiada avança além da borda do telhado (pingadeira sobre a calha). Vazio/0 = valor da telha.", Unit = "m", Min = 0, Max = 0.3, Order = 4)]
+    public double EaveProjection { get; set; } = double.NaN;
+    [Field("Galga", "Telhas", "Comprimento útil por fiada (distância entre ripas). NaN = valor do fabricante.", Unit = "m", Min = 0.1, Max = 12, Order = 5, Advanced = true)]
+    public double Gauge { get; set; } = double.NaN;
+    [Field("Perda", "Quantitativos", "Acréscimo para cortes e quebras.", Unit = "%", Min = 0, Max = 50, Order = 6)]
     public double WastePct { get; set; } = 5;
-    [Field("Rufos em aberturas existentes", "Telhamento", "Conta rufo e selante ao redor de claraboias, chaminés e aberturas já existentes no telhado.", Order = 5)]
+    [Field("Rufos em aberturas existentes", "Quantitativos", "Conta rufo e selante ao redor de claraboias, chaminés e aberturas já existentes no telhado.", Order = 7)]
     public bool OpeningFlashings { get; set; } = true;
-    [Field("Modelar cumeeiras e espigões de telha", "Telhamento", "Cria as peças de arremate sobre cumeeiras e espigões.", Order = 3)]
-    public bool ModelRidgeCaps { get; set; } = true;
     [Field("Subcobertura", "Camadas", "Manta sob a telha. Vazio = nenhuma.", Choices = "layers:Subcobertura", Order = 10)]
     public string Underlay { get; set; } = "Manta aluminizada";
     [Field("Isolante térmico", "Camadas", "Vazio = nenhum.", Choices = "layers:Isolante", Order = 11)]
@@ -216,13 +235,35 @@ public sealed class CoveringSettings : ToolSettings
     public double Overhang { get; set; } = 0.6;
 }
 
+public sealed class RidgeSettings : ToolSettings
+{
+    [Field("Cumeeiras", "Peças", "Gera as peças sobre as cumeeiras (arestas horizontais entre águas).", Order = 1)]
+    public bool Ridges { get; set; } = true;
+    [Field("Espigões", "Peças", "Gera as peças sobre os espigões (arestas inclinadas entre águas).", Order = 2)]
+    public bool Hips { get; set; } = true;
+    [Field("Perfil da peça", "Peças", "Automático = o indicado para a telha escolhida.", Order = 3)]
+    public RidgeChoice Profile { get; set; } = RidgeChoice.Automatico;
+    [Field("Comprimento útil da peça", "Peças", "NaN = valor da telha.", Unit = "m", Min = 0.1, Max = 3, Order = 4, Advanced = true)]
+    public double UsefulLength { get; set; } = double.NaN;
+    [Field("Sobreposição entre peças", "Peças", "Trecho em que uma peça cobre a outra.", Unit = "m", Min = 0, Max = 0.3, Order = 5)]
+    public double Overlap { get; set; } = 0.07;
+    [Field("Arremates de ponta", "Peças", "Peças de arremate nas pontas da cumeeira (empenas) e no pé dos espigões.", Order = 6)]
+    public bool EndCaps { get; set; } = true;
+    [Field("Emboço (argamassa)", "Peças", "Cordão de argamassa sob as abas da cumeeira (telhas cerâmicas e de concreto).", Order = 7)]
+    public bool Mortar { get; set; } = true;
+    [Field("Nível de detalhe", "Peças", "Leve: menos segmentos nas curvas.", Order = 8)]
+    public DetailLevel Detail { get; set; } = DetailLevel.Normal;
+}
+
+public enum RidgeChoice { Automatico, Capa, Angular, Trapezoidal, Plana }
+
 // ============================ M5 ============================
 public sealed class DrainageSettings : ToolSettings
 {
-    [Field("Beirais com calha", "Calhas", "Lados que recebem calha (em relação ao projeto: Frente = -Y).", Order = 1)]
+    [Field("Beirais com calha (sem seleção)", "Calhas", "Usado quando nenhuma borda é clicada: lados que recebem calha (Frente = -Y do projeto).", Order = 1)]
     public SideFilter Sides { get; set; } = SideFilter.Todos;
     [Field("Calha", "Calhas", "Modelo de calha.", Choices = "gutters", Order = 2)]
-    public string Gutter { get; set; } = "Calha retangular galvanizada 15x10";
+    public string Gutter { get; set; } = "Retangular galvanizada 15×10";
     [Field("Declividade da calha", "Calhas", "Mínimo recomendado 0,5% (NBR 10844).", Unit = "%", Min = 0.1, Max = 5, Order = 3)]
     public double SlopePct { get; set; } = 0.5;
     [Field("Intensidade de chuva", "Calhas", "Intensidade pluviométrica de projeto do local.", Unit = "mm/h", Min = 50, Max = 400, Order = 4)]
@@ -231,8 +272,18 @@ public sealed class DrainageSettings : ToolSettings
     public bool AutoAdjust { get; set; } = true;
     [Field("Afastamento da calha abaixo do beiral", "Calhas", "Distância vertical entre beiral e topo da calha.", Unit = "m", Min = 0, Max = 0.3, Order = 6, Advanced = true)]
     public double GutterDrop { get; set; } = 0.03;
-    [Field("Tipo de calha do Revit", "Calhas", "Tipo da calha nativa (Telhado › Calha) criada ao longo do beiral. Vazio = primeiro tipo do projeto.", Choices = "gutterTypes", Order = 7)]
-    public string RevitGutterType { get; set; } = "";
+    [Field("Largura da boca", "Dimensões da calha", "NaN = do catálogo. Ajuste para fazer a calha sob medida.", Unit = "m", Min = 0.06, Max = 1.2, Order = 7)]
+    public double Width { get; set; } = double.NaN;
+    [Field("Altura", "Dimensões da calha", "NaN = do catálogo.", Unit = "m", Min = 0.04, Max = 0.8, Order = 8)]
+    public double Depth { get; set; } = double.NaN;
+    [Field("Espessura da chapa", "Dimensões da calha", "NaN = do catálogo (#26 = 0,50 mm; #24 = 0,65 mm).", Unit = "m", Min = 0.0003, Max = 0.15, Order = 9, Advanced = true)]
+    public double Thickness { get; set; } = double.NaN;
+    [Field("Aba traseira (sob a telha)", "Dimensões da calha", "NaN = do catálogo.", Unit = "m", Min = 0, Max = 0.5, Order = 15, Advanced = true)]
+    public double BackFlange { get; set; } = double.NaN;
+    [Field("Friso frontal", "Dimensões da calha", "Diâmetro do enrolado da borda. NaN = do catálogo; 0 = sem friso.", Unit = "m", Min = 0, Max = 0.04, Order = 16, Advanced = true)]
+    public double Bead { get; set; } = double.NaN;
+    [Field("Nível de detalhe", "Dimensões da calha", "Leve: menos segmentos nas curvas.", Order = 17)]
+    public DetailLevel Detail { get; set; } = DetailLevel.Normal;
     [Field("Condutor", "Condutores", "Modelo de condutor vertical.", Choices = "downpipes", Order = 10)]
     public string Downpipe { get; set; } = "Condutor PVC Ø100";
     [Field("Espaçamento máximo entre condutores", "Condutores", "Limite de distância entre descidas.", Unit = "m", Min = 2, Max = 60, Order = 11)]
@@ -241,6 +292,8 @@ public sealed class DrainageSettings : ToolSettings
     public double DownpipeCm2PerM2 { get; set; } = 1.0;
     [Field("Cota de chegada dos condutores", "Condutores", "Relativa ao nível de referência. NaN = térreo do projeto.", Unit = "m", Order = 13)]
     public double DownpipeBottom { get; set; } = double.NaN;
+    [Field("Condutor encostado na parede", "Condutores", "Desce do bocal, faz duas curvas de 45° e segue junto à parede (beiral com calha afastada da parede).", Order = 14)]
+    public bool DownpipeToWall { get; set; } = true;
     [Field("Modelar suportes", "Acessórios", "Cria os suportes de calha.", Order = 20)]
     public bool ModelSupports { get; set; } = true;
     [Field("Espaçamento dos suportes", "Acessórios", "Distância entre suportes.", Unit = "m", Min = 0.3, Max = 2, Order = 21)]
@@ -335,103 +388,6 @@ public sealed class VentilationSettings : ToolSettings
     public double Overhang { get; set; } = 0.6;
 }
 
-// ============================ M8 ============================
-public sealed class SafetySettings : ToolSettings
-{
-    [Field("Espaçamento máximo entre ancoragens", "Linha de vida", "Distância máxima entre pontos da linha de vida.", Unit = "m", Min = 2, Max = 30, Order = 1)]
-    public double LifelineMaxSpan { get; set; } = 10;
-    [Field("Altura dos postes", "Linha de vida", "Altura do cabo acima do telhado.", Unit = "m", Min = 0.1, Max = 2, Order = 2)]
-    public double LifelinePostHeight { get; set; } = 0.5;
-    [Field("Em todas as cumeeiras", "Linha de vida", "Desligado: só na cumeeira principal.", Order = 3)]
-    public bool LifelineAllRidges { get; set; } = false;
-    [Field("Altura do guarda-corpo", "Guarda-corpo", "Travessão superior (NR-18).", Unit = "m", Min = 0.9, Max = 1.5, Order = 10)]
-    public double GuardHeight { get; set; } = 1.20;
-    [Field("Travessão intermediário", "Guarda-corpo", "Altura do travessão intermediário.", Unit = "m", Min = 0.3, Max = 1.0, Order = 11)]
-    public double GuardMid { get; set; } = 0.70;
-    [Field("Rodapé", "Guarda-corpo", "Altura do rodapé.", Unit = "m", Min = 0.1, Max = 0.4, Order = 12)]
-    public double ToeBoard { get; set; } = 0.20;
-    [Field("Espaçamento de postes", "Guarda-corpo", "Distância máxima entre postes.", Unit = "m", Min = 0.5, Max = 3, Order = 13)]
-    public double GuardPostSpacing { get; set; } = 1.5;
-    [Field("Tipo de guarda-corpo do Revit", "Guarda-corpo", "Tipo de guarda-corpo (família de sistema) usado. Vazio = padrão do projeto.", Choices = "railingTypes", Order = 15)]
-    public string RailingType { get; set; } = "";
-    [Field("Guarda-corpo nos beirais/bordas", "Guarda-corpo", "Lados que recebem guarda-corpo.", Order = 14)]
-    public SideFilter GuardSides { get; set; } = SideFilter.Todos;
-    [Field("Largura da escada", "Escada marinheiro", "Largura interna.", Unit = "m", Min = 0.3, Max = 1, Order = 20)]
-    public double LadderWidth { get; set; } = 0.45;
-    [Field("Espaçamento dos degraus", "Escada marinheiro", "Distância entre degraus.", Unit = "m", Min = 0.2, Max = 0.4, Order = 21)]
-    public double RungSpacing { get; set; } = 0.30;
-    [Field("Gaiola a partir de", "Escada marinheiro", "Altura a partir da qual a gaiola é gerada (conferir NR aplicável).", Unit = "m", Min = 0, Max = 10, Order = 22)]
-    public double CageFrom { get; set; } = 3.5;
-    [Field("Prolongamento acima da chegada", "Escada marinheiro", "Montantes acima do ponto de saída.", Unit = "m", Min = 0, Max = 2, Order = 23)]
-    public double LadderExtension { get; set; } = 1.0;
-    [Field("Tamanho do alçapão", "Alçapão", "Vão livre quadrado.", Unit = "m", Min = 0.5, Max = 2, Order = 30)]
-    public double HatchSize { get; set; } = 0.70;
-    [Field("Largura da passarela", "Passarela", "Largura útil.", Unit = "m", Min = 0.2, Max = 1.5, Order = 40)]
-    public double WalkwayWidth { get; set; } = 0.40;
-    [Field("Altura dos postes de ancoragem", "Ancoragem", "Altura dos pontos de ancoragem individuais.", Unit = "m", Min = 0.1, Max = 1.5, Order = 50)]
-    public double AnchorHeight { get; set; } = 0.40;
-}
-
-// ============================ M9 ============================
-public enum PvOrientation { Retrato, Paisagem }
-public enum SpdaLevel { I = 1, II = 2, III = 3, IV = 4 }
-
-public sealed class PvSettings : ToolSettings
-{
-    [Field("Módulo", "Fotovoltaico", "Modelo de módulo.", Choices = "pv", Order = 1)]
-    public string Module { get; set; } = "Módulo 550 W (2278x1134)";
-    [Field("Orientação", "Fotovoltaico", "Retrato: lado maior ao longo da inclinação.", Order = 2)]
-    public PvOrientation Orientation { get; set; } = PvOrientation.Retrato;
-    [Field("Afastamento das bordas", "Fotovoltaico", "Faixa livre nas bordas das águas.", Unit = "m", Min = 0, Max = 2, Order = 3)]
-    public double Setback { get; set; } = 0.40;
-    [Field("Espaço entre módulos", "Fotovoltaico", "Folga entre módulos.", Unit = "m", Min = 0, Max = 0.2, Order = 4)]
-    public double Gap { get; set; } = 0.02;
-    [Field("Desvio máximo do norte", "Fotovoltaico", "Águas com caimento até esse ângulo do norte verdadeiro recebem módulos.", Unit = "°", Min = 0, Max = 180, Order = 5)]
-    public double MaxAzimuthDeviation { get; set; } = 100;
-    [Field("Inclinação em laje plana", "Fotovoltaico", "Inclinação dos módulos em laje.", Unit = "°", Min = 0, Max = 45, Order = 6)]
-    public double FlatTiltDeg { get; set; } = 15;
-    [Field("Peso da estrutura de fixação", "Fotovoltaico", "Trilhos e ganchos por m².", Unit = "kg/m²", Min = 0, Max = 30, Order = 7)]
-    public double MountingKgM2 { get; set; } = 3;
-    [Field("Espaçamento de ganchos", "Fotovoltaico", "Distância entre ganchos no trilho.", Unit = "m", Min = 0.3, Max = 3, Order = 8)]
-    public double HookSpacing { get; set; } = 1.2;
-}
-
-public sealed class EquipmentSettings : ToolSettings
-{
-    [Field("Caixa d'água", "Caixa d'água", "Capacidade.", Choices = "tanks", Order = 1)]
-    public string Tank { get; set; } = "Caixa d'água 1000 L";
-    [Field("Largura da condensadora", "Ar-condicionado", "Dimensão da unidade externa.", Unit = "m", Min = 0.3, Max = 3, Order = 10)]
-    public double AcWidth { get; set; } = 0.95;
-    [Field("Profundidade da condensadora", "Ar-condicionado", "Dimensão da unidade externa.", Unit = "m", Min = 0.2, Max = 2, Order = 11)]
-    public double AcDepth { get; set; } = 0.40;
-    [Field("Altura da condensadora", "Ar-condicionado", "Dimensão da unidade externa.", Unit = "m", Min = 0.3, Max = 2, Order = 12)]
-    public double AcHeight { get; set; } = 0.80;
-    [Field("Peso da condensadora", "Ar-condicionado", "Peso operacional.", Unit = "kg", Min = 10, Max = 1000, Order = 13)]
-    public double AcWeight { get; set; } = 60;
-    [Field("Altura do mastro", "Mastro/antena", "Altura acima do telhado.", Unit = "m", Min = 0.5, Max = 30, Order = 20)]
-    public double MastHeight { get; set; } = 3.0;
-    [Field("Diâmetro do mastro", "Mastro/antena", "Diâmetro do tubo.", Unit = "m", Min = 0.02, Max = 0.5, Order = 21)]
-    public double MastDiameter { get; set; } = 0.06;
-    [Field("Estais", "Mastro/antena", "Gera 3 estais a 120°.", Order = 22)]
-    public bool MastGuys { get; set; } = true;
-    [Field("Distância máxima a um apoio", "Verificação", "Equipamento mais distante que isso de uma parede/tesoura gera alerta.", Unit = "m", Min = 0.1, Max = 3, Order = 30)]
-    public double MaxDistanceToSupport { get; set; } = 0.5;
-}
-
-public sealed class SpdaSettings : ToolSettings
-{
-    [Field("Nível de proteção", "SPDA", "Define malha e espaçamento de descidas (NBR 5419).", Order = 1)]
-    public SpdaLevel Level { get; set; } = SpdaLevel.III;
-    [Field("Terminais aéreos a cada", "SPDA", "Espaçamento de captores sobre os condutores.", Unit = "m", Min = 1, Max = 20, Order = 2)]
-    public double CaptorSpacing { get; set; } = 5;
-    [Field("Altura dos captores", "SPDA", "Altura dos terminais aéreos.", Unit = "m", Min = 0.1, Max = 2, Order = 3)]
-    public double CaptorHeight { get; set; } = 0.30;
-    [Field("Fixadores a cada", "SPDA", "Espaçamento dos suportes do condutor.", Unit = "m", Min = 0.3, Max = 3, Order = 4)]
-    public double FixingSpacing { get; set; } = 1.0;
-    [Field("Material do condutor", "SPDA", "Texto descritivo do condutor.", Order = 5)]
-    public string ConductorMaterial { get; set; } = "Cobre nu 35 mm²";
-}
-
 // ============================ M10 ============================
 public sealed class GreenRoofSettings : ToolSettings
 {
@@ -456,10 +412,34 @@ public sealed class InvertedRoofSettings : ToolSettings
 }
 
 // ============================ M11/M14/M16 ============================
+public enum DetailCut { Beiral, Cumeeira, Transversal }
+public enum DetailStyle { Linhas, Sombreado, CoresConsistentes, Realista }
+
+/// <summary>Corte de detalhamento gerado a partir do modelo (sem textos nem cotas).</summary>
+public sealed class DetailSettings : ToolSettings
+{
+    [Field("Tipo de corte", "Corte", "Beiral: recorte justo na calha e no beiral. Cumeeira: recorte na cumeeira. Transversal: corte completo do telhado.", Order = 1)]
+    public DetailCut Cut { get; set; } = DetailCut.Beiral;
+    [Field("Escala 1:", "Corte", "Escala da vista.", Min = 1, Max = 500, Order = 2)]
+    public int Scale { get; set; } = 10;
+    [Field("Estilo visual", "Corte", "Estilo de exibição da vista.", Order = 3)]
+    public DetailStyle Style { get; set; } = DetailStyle.Sombreado;
+    [Field("Profundidade da vista", "Corte", "Quanto o corte enxerga além do plano de corte.", Unit = "m", Min = 0.05, Max = 20, Order = 4)]
+    public double Depth { get; set; } = 0.6;
+    [Field("Margem do recorte", "Corte", "Folga em volta do detalhe (beiral/cumeeira).", Unit = "m", Min = 0.05, Max = 5, Order = 5)]
+    public double Margin { get; set; } = 0.35;
+    [Field("Modelo de vista", "Corte", "Modelo de vista aplicado ao corte (vazio = nenhum).", Choices = "viewTemplates", Order = 6)]
+    public string ViewTemplate { get; set; } = "";
+    [Field("Esconder anotações", "Corte", "Oculta níveis, eixos, cortes e cotas na vista (o detalhe sai limpo, sem textos).", Order = 7)]
+    public bool HideAnnotations { get; set; } = true;
+}
+
 public sealed class GeneralSettings : ToolSettings
 {
     [Field("Atualização automática", "Geral", "Regenera lotes quando o telhado muda.", Order = 1)]
     public bool AutoRegenerate { get; set; } = false;
+    [Field("Modelo de família (.rft)", "Geral", "Modelo usado para criar as famílias das peças. Vazio = 'Modelo genérico métrico' da instalação do Revit.", Order = 2, Advanced = true)]
+    public string FamilyTemplate { get; set; } = "";
     [Field("Afastamento ao desviar colisões", "Colisões", "Passo máximo de deslocamento ao desviar uma peça.", Unit = "m", Min = 0.01, Max = 1, Order = 10)]
     public double ClashMaxShift { get; set; } = 0.30;
     [Field("Tamanho da equipe", "Montagem", "Pessoas para estimativa de dias.", Min = 1, Max = 50, Order = 20)]
@@ -488,17 +468,15 @@ public sealed class CoverTemplate
     public string WorkType { get; set; } = "Residencial";
     public FramingSettings Framing { get; set; } = new();
     public CoveringSettings Covering { get; set; } = new();
+    public RidgeSettings Ridge { get; set; } = new();
     public DrainageSettings Drainage { get; set; } = new();
     public FlatRoofSettings FlatRoof { get; set; } = new();
     public ParapetSettings Parapet { get; set; } = new();
     public LanternSettings Lantern { get; set; } = new();
     public VentilationSettings Ventilation { get; set; } = new();
-    public SafetySettings Safety { get; set; } = new();
-    public PvSettings Pv { get; set; } = new();
-    public EquipmentSettings Equipment { get; set; } = new();
-    public SpdaSettings Spda { get; set; } = new();
     public GreenRoofSettings GreenRoof { get; set; } = new();
     public InvertedRoofSettings InvertedRoof { get; set; } = new();
+    public DetailSettings Detail { get; set; } = new();
     public GeneralSettings General { get; set; } = new();
 
     public string ToJson() => JsonSerializer.Serialize(this, Json.Options);

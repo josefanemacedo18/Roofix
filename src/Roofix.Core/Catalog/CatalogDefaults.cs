@@ -28,9 +28,10 @@ public static class CatalogDefaults
         {
             // Madeira (B x H em cm)
             Rect("Ripa 1,5x5", 5, 1.5), Rect("Ripa 2x5", 5, 2), Rect("Ripão 2,5x5", 5, 2.5),
-            Rect("Caibro 5x6", 5, 6), Rect("Caibro 5x7", 5, 7), Rect("Caibro 6x8", 6, 8),
+            Rect("Caibro 5x5", 5, 5), Rect("Caibro 5x6", 5, 6), Rect("Caibro 5x7", 5, 7), Rect("Caibro 6x6", 6, 6), Rect("Caibro 6x8", 6, 8),
+            Rect("Pontalete 7,5x7,5", 7.5, 7.5), Rect("Pontalete 10x10", 10, 10),
             Rect("Sarrafo 2,5x7", 2.5, 7), Rect("Sarrafo 2,5x10", 2.5, 10),
-            Rect("Viga 6x12", 6, 12), Rect("Viga 6x16", 6, 16), Rect("Viga 6x20", 6, 20),
+            Rect("Viga 6x12", 6, 12), Rect("Viga 8x12", 8, 12), Rect("Viga 6x16", 6, 16), Rect("Viga 6x20", 6, 20),
             Rect("Viga 8x16", 8, 16), Rect("Viga 8x20", 8, 20), Rect("Viga 10x20", 10, 20), Rect("Viga 10x25", 10, 25),
             Rect("Tábua 2,5x20", 2.5, 20), Rect("Tábua 2,5x30", 2.5, 30),
             // Aço laminado
@@ -79,32 +80,106 @@ public static class CatalogDefaults
             new SteelGrade { Name = "ZAR 345", Fy = 345, Fu = 430 },
         });
 
+        // ---------------- telhas (referências de fabricantes brasileiros; amianto excluído — Lei 9.055/1995 e STF 2017) ----------------
+        TileSpec Cer(string n, TileProfile pr, double perM2, double minPct, double kg, double gauge, double uw, double len, double pitch, double h, string color,
+            RidgeProfile rp = RidgeProfile.Capa, double rw = 0.24, double rh = 0.12, string mat = "Roofix Telha cerâmica") => new()
+        {
+            Name = n, Family = TileFamily.Ceramica, Profile = pr, UnitsPerM2 = perM2, MinSlopePct = minPct, MaxSlopePct = 100, WeightKgM2 = kg,
+            GaugeM = gauge, Support = TileSupport.Ripas, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = Math.Round(perM2 / 5, 1),
+            FixingName = "Amarração de telha", ThicknessM = 0.013, UsefulWidthM = uw, LengthM = len, UsefulLengthM = gauge, WavePitchM = pitch,
+            WaveHeightM = h, Color = color, Material = mat, Ridge = rp, RidgeUsefulLengthM = 0.33, RidgeWidthM = rw, RidgeHeightM = rh
+        };
+        TileSpec Sheet(string n, TileFamily f, TileProfile pr, double minPct, double kg, double purlin, double t, double uw, double len, double ulen,
+            double pitch, double h, string color, string mat, string unit = "m²", RidgeProfile rp = RidgeProfile.Trapezoidal, double rw = 0.50, double rh = 0.07,
+            double fix = 4, string fixName = "Parafuso autobrocante com vedação") => new()
+        {
+            Name = n, Family = f, Profile = pr, UnitsPerM2 = unit == "un" ? 1 / (uw * ulen) : 1, Unit = unit, MinSlopePct = minPct, WeightKgM2 = kg,
+            MaxPurlinSpacingM = purlin, Support = TileSupport.Tercas, RidgePiecesPerM = unit == "un" ? 1 / Math.Max(uw, 0.5) : 1, HipPiecesPerM = unit == "un" ? 1 / Math.Max(uw, 0.5) : 1,
+            FixingsPerM2 = fix, FixingName = fixName, ThicknessM = t, UsefulWidthM = uw, LengthM = len, UsefulLengthM = ulen, WavePitchM = pitch,
+            WaveHeightM = h, Color = color, Material = mat, Ridge = rp, RidgeUsefulLengthM = Math.Max(uw, 0.5), RidgeWidthM = rw, RidgeHeightM = rh, EaveProjectionM = 0.10
+        };
         c.Tiles.AddRange(new[]
         {
-            new TileSpec { Name = "Cerâmica Romana", Family = TileFamily.Ceramica, UnitsPerM2 = 16, MinSlopePct = 30, MaxSlopePct = 100, WeightKgM2 = 50, GaugeM = 0.37, Support = TileSupport.Ripas, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 3.2, FixingName = "Amarração de telha", ThicknessM = 0.02 },
-            new TileSpec { Name = "Cerâmica Portuguesa", Family = TileFamily.Ceramica, UnitsPerM2 = 17, MinSlopePct = 30, MaxSlopePct = 100, WeightKgM2 = 50, GaugeM = 0.34, Support = TileSupport.Ripas, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 3.4, FixingName = "Amarração de telha", ThicknessM = 0.02 },
-            new TileSpec { Name = "Cerâmica Francesa", Family = TileFamily.Ceramica, UnitsPerM2 = 16, MinSlopePct = 35, MaxSlopePct = 100, WeightKgM2 = 45, GaugeM = 0.33, Support = TileSupport.Ripas, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 3.2, FixingName = "Amarração de telha", ThicknessM = 0.02 },
-            new TileSpec { Name = "Cerâmica Colonial", Family = TileFamily.Ceramica, UnitsPerM2 = 26, MinSlopePct = 25, MaxSlopePct = 100, WeightKgM2 = 60, GaugeM = 0.38, Support = TileSupport.Ripas, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 5.2, FixingName = "Amarração de telha", ThicknessM = 0.02 },
-            new TileSpec { Name = "Concreto", Family = TileFamily.Concreto, UnitsPerM2 = 10.4, MinSlopePct = 30, MaxSlopePct = 100, WeightKgM2 = 50, GaugeM = 0.32, Support = TileSupport.Ripas, RidgePiecesPerM = 2.5, HipPiecesPerM = 2.5, FixingsPerM2 = 2.1, FixingName = "Prego/amarração de telha", ThicknessM = 0.025 },
-            new TileSpec { Name = "Fibrocimento ondulada 6mm 2,44x1,10", Family = TileFamily.Fibrocimento, UnitsPerM2 = 1 / 2.415, MinSlopePct = 18, WeightKgM2 = 18, MaxPurlinSpacingM = 1.69, Support = TileSupport.Tercas, RidgePiecesPerM = 0.95, HipPiecesPerM = 0.95, FixingsPerM2 = 1.7, FixingName = "Parafuso/gancho com vedação", ThicknessM = 0.006 },
-            new TileSpec { Name = "Fibrocimento ondulada 8mm 3,66x1,10", Family = TileFamily.Fibrocimento, UnitsPerM2 = 1 / 3.696, MinSlopePct = 18, WeightKgM2 = 22, MaxPurlinSpacingM = 1.69, Support = TileSupport.Tercas, RidgePiecesPerM = 0.95, HipPiecesPerM = 0.95, FixingsPerM2 = 1.1, FixingName = "Parafuso/gancho com vedação", ThicknessM = 0.008 },
-            new TileSpec { Name = "Metálica trapezoidal TP40 0,50mm", Family = TileFamily.Metalica, UnitsPerM2 = 1, Unit = "m²", MinSlopePct = 5, WeightKgM2 = 5, MaxPurlinSpacingM = 2.0, Support = TileSupport.Tercas, RidgePiecesPerM = 1, HipPiecesPerM = 1, FixingsPerM2 = 5, FixingName = "Parafuso autobrocante com vedação", ThicknessM = 0.04 },
-            new TileSpec { Name = "Telha sanduíche PIR 30mm", Family = TileFamily.Sanduiche, UnitsPerM2 = 1, Unit = "m²", MinSlopePct = 5, WeightKgM2 = 11, MaxPurlinSpacingM = 2.5, Support = TileSupport.Tercas, RidgePiecesPerM = 1, HipPiecesPerM = 1, FixingsPerM2 = 4, FixingName = "Parafuso autobrocante com vedação", ThicknessM = 0.07 },
-            new TileSpec { Name = "Policarbonato alveolar 10mm", Family = TileFamily.Policarbonato, UnitsPerM2 = 1, Unit = "m²", MinSlopePct = 10, WeightKgM2 = 2, MaxPurlinSpacingM = 1.0, Support = TileSupport.Tercas, RidgePiecesPerM = 1, HipPiecesPerM = 1, FixingsPerM2 = 4, FixingName = "Parafuso com arruela de vedação", ThicknessM = 0.01 },
-            new TileSpec { Name = "Shingle", Family = TileFamily.Shingle, UnitsPerM2 = 1, Unit = "m²", MinSlopePct = 26, WeightKgM2 = 12, Support = TileSupport.Deck, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 28, FixingName = "Prego para shingle", ThicknessM = 0.006 },
+            Cer("Cerâmica Colonial (capa e canal)", TileProfile.CapaCanal, 26, 25, 58, 0.38, 0.10, 0.46, 0.20, 0.085, "#B5532C"),
+            Cer("Cerâmica Plan", TileProfile.Plan, 26, 30, 55, 0.38, 0.10, 0.46, 0.20, 0.065, "#B65A33"),
+            Cer("Cerâmica Romana", TileProfile.Romana, 16, 30, 46, 0.33, 0.19, 0.41, 0.19, 0.065, "#B4502A"),
+            Cer("Cerâmica Portuguesa", TileProfile.Portuguesa, 17, 30, 48, 0.32, 0.184, 0.40, 0.184, 0.06, "#A9482A"),
+            Cer("Cerâmica Francesa (Marselha)", TileProfile.Francesa, 16, 35, 44, 0.335, 0.187, 0.40, 0.187, 0.035, "#BF5B30", RidgeProfile.Angular, 0.28, 0.09),
+            Cer("Cerâmica Americana", TileProfile.Americana, 12, 30, 45, 0.37, 0.225, 0.43, 0.225, 0.07, "#A8442A"),
+            Cer("Cerâmica esmaltada Romana (grafite)", TileProfile.Romana, 16, 30, 47, 0.33, 0.19, 0.41, 0.19, 0.065, "#3B3D41", mat: "Roofix Telha esmaltada"),
+            Cer("Cerâmica esmaltada Portuguesa (branca)", TileProfile.Portuguesa, 17, 30, 49, 0.32, 0.184, 0.40, 0.184, 0.06, "#E9E6DF", mat: "Roofix Telha esmaltada clara"),
+            new TileSpec { Name = "Concreto duplo S", Family = TileFamily.Concreto, Profile = TileProfile.DuploS, UnitsPerM2 = 10.4, MinSlopePct = 30, MaxSlopePct = 100, WeightKgM2 = 48,
+                GaugeM = 0.32, Support = TileSupport.Ripas, RidgePiecesPerM = 2.5, HipPiecesPerM = 2.5, FixingsPerM2 = 2.1, FixingName = "Prego/amarração de telha", ThicknessM = 0.016,
+                UsefulWidthM = 0.30, LengthM = 0.42, UsefulLengthM = 0.32, WavePitchM = 0.30, WaveHeightM = 0.045, Color = "#6E6A66", Material = "Roofix Telha de concreto",
+                Ridge = RidgeProfile.Capa, RidgeUsefulLengthM = 0.40, RidgeWidthM = 0.26, RidgeHeightM = 0.11 },
+            new TileSpec { Name = "Concreto plana", Family = TileFamily.Concreto, Profile = TileProfile.Plana, UnitsPerM2 = 10.4, MinSlopePct = 35, MaxSlopePct = 100, WeightKgM2 = 47,
+                GaugeM = 0.32, Support = TileSupport.Ripas, RidgePiecesPerM = 2.5, HipPiecesPerM = 2.5, FixingsPerM2 = 2.1, FixingName = "Prego/amarração de telha", ThicknessM = 0.016,
+                UsefulWidthM = 0.30, LengthM = 0.42, UsefulLengthM = 0.32, WavePitchM = 0.30, WaveHeightM = 0.008, Color = "#5D5D5D", Material = "Roofix Telha de concreto escura",
+                Ridge = RidgeProfile.Angular, RidgeUsefulLengthM = 0.40, RidgeWidthM = 0.30, RidgeHeightM = 0.09 },
+            // fibrocimento sem amianto (CRFS): conferir inclinação mínima e recobrimento com o fabricante
+            Sheet("Fibrocimento ondulada 6 mm 2,44×1,10", TileFamily.Fibrocimento, TileProfile.Ondulada, 27, 18, 1.69, 0.006, 1.05, 2.44, 2.30, 0.177, 0.051, "#9EA3A6",
+                "Roofix Fibrocimento", "un", RidgeProfile.Angular, 0.60, 0.10, 1.7, "Parafuso/gancho com vedação"),
+            Sheet("Fibrocimento ondulada 6 mm 3,05×1,10", TileFamily.Fibrocimento, TileProfile.Ondulada, 27, 18, 1.69, 0.006, 1.05, 3.05, 2.91, 0.177, 0.051, "#9EA3A6",
+                "Roofix Fibrocimento", "un", RidgeProfile.Angular, 0.60, 0.10, 1.4, "Parafuso/gancho com vedação"),
+            Sheet("Fibrocimento ondulada 8 mm 3,66×1,10", TileFamily.Fibrocimento, TileProfile.Ondulada, 27, 22, 1.99, 0.008, 1.05, 3.66, 3.52, 0.177, 0.051, "#9EA3A6",
+                "Roofix Fibrocimento", "un", RidgeProfile.Angular, 0.60, 0.10, 1.1, "Parafuso/gancho com vedação"),
+            // metálicas
+            Sheet("Metálica trapezoidal TP40 0,50 mm", TileFamily.Metalica, TileProfile.Trapezoidal, 5, 5, 2.0, 0.0005, 1.00, 12, 12, 0.25, 0.04, "#C9CDD1", "Roofix Aço galvalume"),
+            Sheet("Metálica trapezoidal TP25 0,43 mm", TileFamily.Metalica, TileProfile.Trapezoidal, 10, 4.2, 1.6, 0.00043, 1.03, 12, 12, 0.20, 0.025, "#C9CDD1", "Roofix Aço galvalume"),
+            Sheet("Metálica ondulada 0,43 mm", TileFamily.Metalica, TileProfile.Ondulada, 10, 4.3, 1.4, 0.00043, 0.98, 6, 5.85, 0.076, 0.017, "#CFD3D6", "Roofix Aço galvalume"),
+            Sheet("Metálica trapezoidal TP40 pintada (vermelho óxido)", TileFamily.Metalica, TileProfile.Trapezoidal, 5, 5, 2.0, 0.0005, 1.00, 12, 12, 0.25, 0.04, "#7E2F22", "Roofix Aço pintado"),
+            Sheet("Sanduíche trapezoidal EPS 30 mm", TileFamily.Sanduiche, TileProfile.Trapezoidal, 5, 11, 2.5, 0.031, 1.00, 12, 12, 0.25, 0.04, "#D8DADB", "Roofix Telha sanduíche"),
+            Sheet("Sanduíche trapezoidal PU 30 mm", TileFamily.Sanduiche, TileProfile.Trapezoidal, 5, 10, 2.5, 0.031, 1.00, 12, 12, 0.25, 0.04, "#D8DADB", "Roofix Telha sanduíche"),
+            // plásticas e translúcidas
+            Sheet("Termoacústica UPVC trapezoidal", TileFamily.Plastico, TileProfile.Trapezoidal, 10, 5.5, 1.0, 0.0025, 0.98, 6, 5.85, 0.22, 0.032, "#E8E8E4", "Roofix Telha UPVC",
+                fix: 5, fixName: "Parafuso com arruela de vedação"),
+            Sheet("Termoacústica UPVC colonial", TileFamily.Plastico, TileProfile.CapaCanal, 15, 6, 0.8, 0.0025, 0.88, 6, 5.85, 0.176, 0.05, "#B45A36", "Roofix Telha UPVC colonial",
+                rp: RidgeProfile.Capa, rw: 0.30, rh: 0.10, fix: 6, fixName: "Parafuso com arruela de vedação"),
+            Sheet("Plastitelha (PVC tipo romana)", TileFamily.Plastico, TileProfile.Romana, 27, 4.5, 0.65, 0.002, 0.86, 2.30, 2.15, 0.215, 0.045, "#B5532C", "Roofix Telha plástica",
+                "un", RidgeProfile.Capa, 0.30, 0.10, 6, "Parafuso com arruela de vedação"),
+            Sheet("Policarbonato alveolar 10 mm", TileFamily.Policarbonato, TileProfile.Plana, 10, 1.7, 1.0, 0.010, 1.05, 6, 6, 1.05, 0.0, "#DDE8EE", "Roofix Policarbonato",
+                fix: 4, fixName: "Parafuso com arruela de vedação"),
+            Sheet("Policarbonato compacto ondulado", TileFamily.Policarbonato, TileProfile.Ondulada, 15, 1.3, 1.0, 0.0012, 1.05, 2.44, 2.30, 0.177, 0.051, "#DDE8EE", "Roofix Policarbonato",
+                "un", RidgeProfile.Angular, 0.60, 0.10, 4, "Parafuso com arruela de vedação"),
+            Sheet("Fibra de vidro ondulada (PRFV)", TileFamily.FibraDeVidro, TileProfile.Ondulada, 15, 2.0, 1.2, 0.0012, 1.05, 3.66, 3.52, 0.177, 0.051, "#E6E1C8", "Roofix Fibra de vidro",
+                "un", RidgeProfile.Angular, 0.60, 0.10, 4, "Parafuso com arruela de vedação"),
+            Sheet("Polialumínio ondulada", TileFamily.Polialuminio, TileProfile.Ondulada, 15, 3.5, 0.9, 0.006, 0.88, 2.20, 2.06, 0.18, 0.05, "#8E9396", "Roofix Polialumínio",
+                "un", RidgeProfile.Angular, 0.55, 0.10, 5, "Parafuso com arruela de vedação"),
+            new TileSpec { Name = "Shingle", Family = TileFamily.Shingle, Profile = TileProfile.Shingle, UnitsPerM2 = 1, Unit = "m²", MinSlopePct = 27, WeightKgM2 = 11,
+                Support = TileSupport.Deck, RidgePiecesPerM = 3, HipPiecesPerM = 3, FixingsPerM2 = 28, FixingName = "Prego para shingle", ThicknessM = 0.006,
+                UsefulWidthM = 1.00, LengthM = 0.336, UsefulLengthM = 0.143, WavePitchM = 0.333, WaveHeightM = 0.0, EaveProjectionM = 0.02, Color = "#4A4744",
+                Material = "Roofix Shingle", Ridge = RidgeProfile.Plana, RidgeUsefulLengthM = 0.143, RidgeWidthM = 0.30, RidgeHeightM = 0.03 },
         });
 
+        // ---------------- calhas (modelos usuais no Brasil; espessura da chapa: #26 = 0,50 mm, #24 = 0,65 mm) ----------------
+        GutterSpec G(string n, GutterShape sh, string mat, double w, double d, double t, string color, double bead = 0.012, double back = 0.06, double manning = 0.011) =>
+            new() { Name = n, Shape = sh, Material = mat, WidthM = w, DepthM = d, ThicknessM = t, Color = color, BeadM = bead, BackFlangeM = back, Manning = manning };
         c.Gutters.AddRange(new[]
         {
-            new GutterSpec { Name = "Calha semicircular galvanizada 15cm", Shape = GutterShape.Semicircular, Material = "Aço galvanizado", WidthM = 0.15, DepthM = 0.075, DevelopedWidthM = 0.33, ThicknessM = 0.00065 },
-            new GutterSpec { Name = "Calha semicircular galvanizada 20cm", Shape = GutterShape.Semicircular, Material = "Aço galvanizado", WidthM = 0.20, DepthM = 0.10, DevelopedWidthM = 0.40, ThicknessM = 0.00065 },
-            new GutterSpec { Name = "Calha retangular galvanizada 15x10", Shape = GutterShape.Retangular, Material = "Aço galvanizado", WidthM = 0.15, DepthM = 0.10, DevelopedWidthM = 0.40, ThicknessM = 0.00065 },
-            new GutterSpec { Name = "Calha retangular galvanizada 20x12", Shape = GutterShape.Retangular, Material = "Aço galvanizado", WidthM = 0.20, DepthM = 0.12, DevelopedWidthM = 0.50, ThicknessM = 0.00065 },
-            new GutterSpec { Name = "Calha PVC 125mm", Shape = GutterShape.Semicircular, Material = "PVC", WidthM = 0.125, DepthM = 0.08, DevelopedWidthM = 0.25, ThicknessM = 0.002 },
-            new GutterSpec { Name = "Calha PVC 170mm", Shape = GutterShape.Semicircular, Material = "PVC", WidthM = 0.17, DepthM = 0.10, DevelopedWidthM = 0.32, ThicknessM = 0.0025 },
-            new GutterSpec { Name = "Calha alumínio retangular 15x10", Shape = GutterShape.Retangular, Material = "Alumínio", WidthM = 0.15, DepthM = 0.10, DevelopedWidthM = 0.40, ThicknessM = 0.0007 },
-            new GutterSpec { Name = "Calha caixa (platibanda) 30x20", Shape = GutterShape.Caixa, Material = "Aço galvanizado", WidthM = 0.30, DepthM = 0.20, DevelopedWidthM = 0.80, ThicknessM = 0.00065 },
-            new GutterSpec { Name = "Calha caixa (platibanda) 40x25", Shape = GutterShape.Caixa, Material = "Aço galvanizado", WidthM = 0.40, DepthM = 0.25, DevelopedWidthM = 1.00, ThicknessM = 0.00065 },
+            G("Meia-cana galvanizada 15 cm", GutterShape.Semicircular, "Aço galvanizado", 0.15, 0.075, 0.00065, "#B9BEC4"),
+            G("Meia-cana galvanizada 20 cm", GutterShape.Semicircular, "Aço galvanizado", 0.20, 0.10, 0.00065, "#B9BEC4"),
+            G("Meia-cana alumínio 15 cm", GutterShape.Semicircular, "Alumínio", 0.15, 0.075, 0.0007, "#D5D8DB"),
+            G("Meia-cana cobre 15 cm", GutterShape.Semicircular, "Cobre", 0.15, 0.075, 0.0006, "#B87333"),
+            G("Meia-cana PVC 125 mm", GutterShape.Semicircular, "PVC", 0.125, 0.07, 0.002, "#EDEDEA", 0.010, 0.03),
+            G("Meia-cana PVC 170 mm", GutterShape.Semicircular, "PVC", 0.17, 0.09, 0.0025, "#EDEDEA", 0.012, 0.03),
+            G("Retangular galvanizada 15×10", GutterShape.Retangular, "Aço galvanizado", 0.15, 0.10, 0.00065, "#B9BEC4"),
+            G("Retangular galvanizada 20×12", GutterShape.Retangular, "Aço galvanizado", 0.20, 0.12, 0.00065, "#B9BEC4"),
+            G("Quadrada galvanizada 12×12", GutterShape.Retangular, "Aço galvanizado", 0.12, 0.12, 0.00065, "#B9BEC4"),
+            G("Retangular alumínio 15×10", GutterShape.Retangular, "Alumínio", 0.15, 0.10, 0.0007, "#D5D8DB"),
+            G("Moldura (americana) alumínio branca 13 cm", GutterShape.Moldura, "Alumínio", 0.13, 0.10, 0.0007, "#ECECE8"),
+            G("Moldura (americana) galvanizada 15 cm", GutterShape.Moldura, "Aço galvanizado", 0.15, 0.11, 0.00065, "#B9BEC4"),
+            G("Trapezoidal PVC 120 mm", GutterShape.Trapezoidal, "PVC", 0.12, 0.085, 0.002, "#EDEDEA", 0.010, 0.03),
+            G("Trapezoidal galvanizada 20×12", GutterShape.Trapezoidal, "Aço galvanizado", 0.20, 0.12, 0.00065, "#B9BEC4"),
+            new GutterSpec { Name = "Platibanda (caixa) galvanizada 30×20", Shape = GutterShape.Platibanda, Material = "Aço galvanizado", WidthM = 0.30, DepthM = 0.20,
+                ThicknessM = 0.00065, Color = "#B9BEC4", BeadM = 0, BackFlangeM = 0.20, WallFlangeM = 0.15, FrontDropM = 0 },
+            new GutterSpec { Name = "Platibanda (caixa) galvanizada 40×25", Shape = GutterShape.Platibanda, Material = "Aço galvanizado", WidthM = 0.40, DepthM = 0.25,
+                ThicknessM = 0.00065, Color = "#B9BEC4", BeadM = 0, BackFlangeM = 0.25, WallFlangeM = 0.15, FrontDropM = 0 },
+            new GutterSpec { Name = "Platibanda (caixa) alumínio 30×20", Shape = GutterShape.Platibanda, Material = "Alumínio", WidthM = 0.30, DepthM = 0.20,
+                ThicknessM = 0.0008, Color = "#D5D8DB", BeadM = 0, BackFlangeM = 0.20, WallFlangeM = 0.15, FrontDropM = 0 },
+            new GutterSpec { Name = "Concreto/alvenaria impermeabilizada 30×20", Shape = GutterShape.Alvenaria, Material = "Concreto", WidthM = 0.30, DepthM = 0.20,
+                ThicknessM = 0.07, Color = "#9C9A96", BeadM = 0, BackFlangeM = 0, FrontDropM = 0, Manning = 0.013 },
+            new GutterSpec { Name = "Concreto/alvenaria impermeabilizada 40×25", Shape = GutterShape.Alvenaria, Material = "Concreto", WidthM = 0.40, DepthM = 0.25,
+                ThicknessM = 0.08, Color = "#9C9A96", BeadM = 0, BackFlangeM = 0, FrontDropM = 0, Manning = 0.013 },
         });
 
         c.Downpipes.AddRange(new[]
@@ -146,30 +221,29 @@ public static class CatalogDefaults
             new LayerSpec { Name = "Regularização (argamassa)", Kind = "Regularizacao", ThicknessM = 0.02, DensityKgM3 = 2100, OverlapPct = 0 },
         });
 
-        c.PvModules.AddRange(new[]
-        {
-            new PvModule { Name = "Módulo 450 W (2094x1038)", WidthM = 1.038, HeightM = 2.094, PowerW = 450, WeightKg = 23.5 },
-            new PvModule { Name = "Módulo 550 W (2278x1134)", WidthM = 1.134, HeightM = 2.278, PowerW = 550, WeightKg = 27.5 },
-            new PvModule { Name = "Módulo 610 W (2382x1134)", WidthM = 1.134, HeightM = 2.382, PowerW = 610, WeightKg = 32.0 },
-        });
-
-        c.WaterTanks.AddRange(new[]
-        {
-            new WaterTank { Name = "Caixa d'água 500 L", CapacityL = 500, DiameterM = 1.12, HeightM = 0.70, WeightKg = 12 },
-            new WaterTank { Name = "Caixa d'água 1000 L", CapacityL = 1000, DiameterM = 1.45, HeightM = 0.85, WeightKg = 20 },
-            new WaterTank { Name = "Caixa d'água 1500 L", CapacityL = 1500, DiameterM = 1.60, HeightM = 1.05, WeightKg = 30 },
-            new WaterTank { Name = "Caixa d'água 2000 L", CapacityL = 2000, DiameterM = 1.75, HeightM = 1.12, WeightKg = 38 },
-            new WaterTank { Name = "Caixa d'água 3000 L", CapacityL = 3000, DiameterM = 1.98, HeightM = 1.25, WeightKg = 55 },
-            new WaterTank { Name = "Caixa d'água 5000 L", CapacityL = 5000, DiameterM = 2.30, HeightM = 1.45, WeightKg = 90 },
-        });
-
         void P(string k, string u, double v) => c.Prices.Add(new PriceItem { Key = k, Unit = u, Price = v });
         P("kg:AcoLaminado", "kg", 9.50); P("kg:AcoLeve", "kg", 11.00); P("m3:Madeira", "m³", 3200); P("kg:Aluminio", "kg", 38); P("kg:PVC", "kg", 20);
-        P("Cerâmica Romana", "un", 3.20); P("Cerâmica Portuguesa", "un", 3.00); P("Cerâmica Francesa", "un", 2.80); P("Cerâmica Colonial", "un", 2.40);
-        P("Concreto", "un", 3.50); P("Fibrocimento ondulada 6mm 2,44x1,10", "un", 75); P("Fibrocimento ondulada 8mm 3,66x1,10", "un", 140);
-        P("Metálica trapezoidal TP40 0,50mm", "m²", 65); P("Telha sanduíche PIR 30mm", "m²", 160); P("Policarbonato alveolar 10mm", "m²", 120); P("Shingle", "m²", 75);
+        foreach (var t in c.Tiles)
+            P(t.Name, t.Unit, t.Family switch
+            {
+                TileFamily.Ceramica => t.UnitsPerM2 > 20 ? 2.40 : 3.10,
+                TileFamily.Concreto => 3.50,
+                TileFamily.Fibrocimento => 32 * t.LengthM,
+                TileFamily.Metalica => 62,
+                TileFamily.Sanduiche => 160,
+                TileFamily.Plastico => t.Unit == "un" ? 95 : 85,
+                TileFamily.Policarbonato => t.Unit == "un" ? 140 : 120,
+                TileFamily.FibraDeVidro => 110,
+                TileFamily.Polialuminio => 85,
+                _ => 75
+            });
         P("Cumeeira (peça)", "un", 9); P("Cumeeira metálica", "m", 45); P("Vidro laminado", "m²", 350); P("Policarbonato (domo)", "m²", 420); P("Espigão (peça)", "un", 9); P("Fixação de telha", "un", 0.8);
-        foreach (var g in c.Gutters) P(g.Name, "m", g.Shape == GutterShape.Caixa ? (g.WidthM > 0.35 ? 230 : 180) : g.Material == "PVC" ? (g.WidthM > 0.15 ? 75 : 60) : g.Material == "Alumínio" ? 120 : (g.WidthM > 0.15 ? 110 : 90));
+        foreach (var g in c.Gutters) P(g.Name, "m", g.Shape switch
+        {
+            GutterShape.Platibanda => g.WidthM > 0.35 ? 230 : 180,
+            GutterShape.Alvenaria => g.WidthM > 0.35 ? 260 : 210,
+            _ => g.Material switch { "PVC" => g.WidthM > 0.15 ? 75 : 60, "Alumínio" => 120, "Cobre" => 420, _ => g.WidthM > 0.15 ? 110 : 90 }
+        });
         P("Condutor PVC Ø75", "m", 35); P("Condutor PVC Ø100", "m", 55); P("Condutor PVC Ø150", "m", 95); P("Condutor galvanizado Ø100", "m", 90);
         P("Suporte de calha", "un", 6); P("Tela de proteção de calha", "m", 18); P("Tirante de calha", "un", 9); P("Bocal de saída", "un", 25);
         P("Curva de condutor", "un", 18); P("Braçadeira de condutor", "un", 7); P("Extravasor", "un", 40);
@@ -187,15 +261,6 @@ public static class CatalogDefaults
         P("Tratamento de madeira", "m³", 450); P("Pintura", "m²", 28); P("Galvanização", "kg", 3.5);
         P("Claraboia", "m²", 900); P("Domo", "m²", 750); P("Lanternim", "m", 450); P("Telha de ventilação", "un", 35); P("Grelha de ventilação de beiral", "un", 22);
         P("Rufo de passagem", "m", 70); P("Selante", "un", 28);
-        P("Cabo de linha de vida", "m", 35); P("Ancoragem de linha de vida", "un", 450); P("Absorvedor de energia", "un", 650); P("Tensionador", "un", 300);
-        P("Poste de guarda-corpo", "un", 95); P("Travessa de guarda-corpo", "m", 45); P("Rodapé de guarda-corpo", "m", 30);
-        P("Escada marinheiro", "m", 520); P("Gaiola de escada", "m", 380); P("Alçapão", "un", 650); P("Passarela", "m", 280); P("Ponto de ancoragem", "un", 380);
-        foreach (var m in c.PvModules) P(m.Name, "un", m.PowerW * 1.15);
-        P("Trilho fotovoltaico", "m", 45); P("Gancho fotovoltaico", "un", 22); P("Grampo fotovoltaico", "un", 9);
-        foreach (var t in c.WaterTanks) P(t.Name, "un", 180 + t.CapacityL * 0.35);
-        P("Base de equipamento", "m", 90); P("Condutor SPDA", "m", 28); P("Captor SPDA", "un", 60); P("Haste de aterramento", "un", 75);
-        P("Caixa de inspeção SPDA", "un", 95); P("Fixador SPDA", "un", 4); P("Mastro", "m", 160); P("Estai", "m", 12); P("Unidade de ar-condicionado (base)", "un", 150);
-
         void L(string k, string u, double h, int st) => c.Labor.Add(new LaborRate { Key = k, Unit = u, HoursPerUnit = h, Stage = st });
         L("Apoios", "un", 0.5, 1); L("Frechal", "m", 0.15, 1);
         L("Tesoura", "m", 0.25, 2); L("Içamento de tesoura", "un", 0.8, 2);
@@ -205,8 +270,8 @@ public static class CatalogDefaults
         L("Telhamento", "m²", 0.35, 6); L("Subcobertura", "m²", 0.05, 6); L("Isolante", "m²", 0.08, 6); L("Cumeeira de telha", "m", 0.3, 6);
         L("Calha", "m", 0.4, 7); L("Condutor", "m", 0.25, 7); L("Rufo", "m", 0.3, 7);
         L("Forro", "m²", 0.5, 8); L("Forro de beiral", "m²", 0.6, 8); L("Testeira", "m", 0.2, 8);
-        L("Impermeabilização", "m²", 0.25, 6); L("Linha de vida", "m", 0.3, 9); L("Guarda-corpo", "m", 0.5, 9); L("Escada marinheiro", "m", 1.0, 9);
-        L("Módulo fotovoltaico", "un", 0.6, 9); L("Condutor SPDA", "m", 0.15, 9); L("Claraboia", "un", 4, 6); L("Passagem", "un", 1.5, 6);
+        L("Impermeabilização", "m²", 0.25, 6);
+        L("Claraboia", "un", 4, 6); L("Passagem", "un", 1.5, 6);
 
         c.StockLengths["Madeira"] = new() { 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6 };
         c.StockLengths["AcoLaminado"] = new() { 6, 12 };

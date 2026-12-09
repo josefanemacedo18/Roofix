@@ -37,6 +37,13 @@ public static class FramingGenerator
 
     public static GenResult Generate(RoofModel m, FramingSettings s, Catalog.Catalog cat)
     {
+        if (s.Sections == SectionMode.Manual || !m.Planes.Any(p => !p.IsFlat)) return GenerateCore(m, s, cat);
+        return SectionAdvisor.Run(m, s, cat, GenerateCore);
+    }
+
+    /// <summary>Geração com os perfis exatamente como configurados.</summary>
+    public static GenResult GenerateCore(RoofModel m, FramingSettings s, Catalog.Catalog cat)
+    {
         var r = new GenResult { Tool = "Estrutura", RoofKey = m.RoofKey };
         var c = new Ctx { M = m, S = s, Cat = cat, R = r };
         if (!Resolve(c)) return r;

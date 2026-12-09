@@ -1,5 +1,4 @@
 using Autodesk.Revit.DB;
-using Autodesk.Revit.DB.Architecture;
 using Roofix.Core.Engine;
 using Roofix.Core.Generation;
 using Roofix.Core.Geometry;
@@ -45,7 +44,8 @@ public static class LotService
     }
 
     /// <summary>Aplica o resultado. Deve rodar dentro de uma transação.</summary>
-    public static ApplyReport Apply(Document doc, ProjectData pd, LotRecord lot, GenResult r, Element host, ShapeFactory f)
+    /// <param name="baker">Quando informado, as peças do madeiramento/ferragem viram instâncias de família.</param>
+    public static ApplyReport Apply(Document doc, ProjectData pd, LotRecord lot, GenResult r, Element host, ShapeFactory f, FamilyBaker baker = null)
     {
         var rep = new ApplyReport();
         if (!pd.Lots.Contains(lot)) pd.Lots.Add(lot);
@@ -59,41 +59,67 @@ public static class LotService
             if (seen.TryGetValue(g.Key, out var n)) { seen[g.Key] = n + 1; g.Key = $"{g.Key}#{n + 1}"; }
             else seen[g.Key] = 0;
         }
+        Level level = null;
+        if (baker != null)
+        {
+            level = host != null ? doc.GetElement(host.LevelId) as Level : null;
+            level ??= new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).FirstOrDefault();
+        }
 
         var newMap = new Dictionary<string, string>();
+        int asFamily = 0, familyFallback = 0;
         foreach (var g in r.Elements)
         {
             var catId = RfxCategories.IdFor(doc, g.Category);
             var hash = g.GeometryHash();
-            DirectShape ds = null;
-            if (lot.Elements.TryGetValue(g.Key, out var uid)) ds = doc.GetElement(uid) as DirectShape;
-            if (ds != null && ds.IsValidObject)
+            bool wantFamily = baker != null && FamilyBaker.Wants(g);
+            Element old = null;
+            if (lot.Elements.TryGetValue(g.Key, out var uid)) old = doc.GetElement(uid);
+            if (old != null && old.IsValidObject)
             {
-                var tag = Storage.Read(ds);
-                if (tag?.Locked == true) { rep.Locked++; newMap[g.Key] = ds.UniqueId; continue; }
-                if (ds.Category?.Id != catId)
+                var tag = Storage.Read(old);
+                if (tag?.Locked == true) { rep.Locked++; newMap[g.Key] = old.UniqueId; continue; }
+                bool sameKind = wantFamily ? old is FamilyInstance : old is DirectShape;
+                if (sameKind && tag?.Hash == hash && (old is FamilyInstance || old.Category?.Id == catId))
                 {
-                    doc.Delete(ds.Id); ds = null;
-                }
-                else
-                {
-                    if (tag?.Hash != hash)
-                    {
-                        var geo = f.Build(g);
-                        if (geo == null) { rep.Failed++; rep.Messages.Add($"Geometria inválida: {g.Name} ({g.Key})"); }
-                        else if (TrySetShape(ds, geo, rep, g)) rep.Updated++;
-                    }
-                    else rep.Kept++;
-                    Storage.Write(ds, lot.Id, g.Key, hash, false);
-                    try { ds.SetName(g.Name ?? g.Role ?? "Roofix"); } catch { }
-                    SharedParams.Fill(ds, g, label, lot.Tool);
-                    newMap[g.Key] = ds.UniqueId;
+                    rep.Kept++;
+                    if (old is DirectShape ds0) try { ds0.SetName(g.Name ?? g.Role ?? "Roofix"); } catch { }
+                    SharedParams.Fill(old, g, label, lot.Tool);
+                    newMap[g.Key] = old.UniqueId;
+                    if (old is FamilyInstance) asFamily++;
                     continue;
                 }
+                if (sameKind && old is DirectShape ds1 && ds1.Category?.Id == catId)
+                {
+                    var geo = f.Build(g);
+                    if (geo == null) { rep.Failed++; rep.Messages.Add($"Geometria inválida: {g.Name} ({g.Key})"); }
+                    else if (TrySetShape(ds1, geo, rep, g)) rep.Updated++;
+                    Storage.Write(ds1, lot.Id, g.Key, hash, false);
+                    try { ds1.SetName(g.Name ?? g.Role ?? "Roofix"); } catch { }
+                    SharedParams.Fill(ds1, g, label, lot.Tool);
+                    newMap[g.Key] = ds1.UniqueId;
+                    continue;
+                }
+                // mudou de tipo (família ↔ forma direta) ou de geometria numa família: recria
+                try { doc.Delete(old.Id); } catch { }
+                rep.Deleted++;
+            }
+            if (wantFamily)
+            {
+                var fi = baker.Place(g, level);
+                if (fi != null)
+                {
+                    Storage.Write(fi, lot.Id, g.Key, hash, false);
+                    SharedParams.Fill(fi, g, label, lot.Tool);
+                    newMap[g.Key] = fi.UniqueId;
+                    rep.Created++; asFamily++;
+                    continue;
+                }
+                familyFallback++;
             }
             var shape = f.Build(g);
             if (shape == null) { rep.Failed++; rep.Messages.Add($"Geometria inválida: {g.Name} ({g.Key})"); continue; }
-            ds = DirectShape.CreateElement(doc, catId);
+            var ds = DirectShape.CreateElement(doc, catId);
             ds.ApplicationId = "Roofix";
             ds.ApplicationDataId = g.Key;
             if (!TrySetShape(ds, shape, rep, g)) { try { doc.Delete(ds.Id); } catch { } continue; }
@@ -103,6 +129,8 @@ public static class LotService
             newMap[g.Key] = ds.UniqueId;
             rep.Created++;
         }
+        if (asFamily > 0) rep.Messages.Add($"{lot.Label}: {asFamily} peça(s) como família do Revit ({baker?.Families ?? 0} família(s) nova(s)).");
+        if (familyFallback > 0) rep.Messages.Add($"{lot.Label}: {familyFallback} peça(s) ficaram como forma direta. {baker?.Problem}");
         // remove os que não existem mais (exceto travados)
         foreach (var kv in lot.Elements)
         {
@@ -122,6 +150,9 @@ public static class LotService
         }
         lot.Natives = new Dictionary<string, string>();
         NativeCreator.Create(doc, lot, r, host, rep);
+
+        // modo textura: pinta as faces das águas (e despinta as que este lote havia pintado)
+        if (host != null && (r.Textures.Count > 0 || lot.Painted?.Count > 0)) TextureService.Paint(doc, host, lot, r.Textures, rep);
 
         rep.Simplified = f.Simplified;
         lot.ResultJson = ResultStore.Serialize(r);
@@ -152,9 +183,13 @@ public static class LotService
             try { doc.Delete(e.Id); n++; } catch { }
         }
         pd.Lots.Remove(lot);
-        // retira do tipo as camadas que este lote havia acrescentado
+        // retira do tipo as camadas que este lote havia acrescentado e a pintura do modo textura
         var host = doc.GetElement(lot.RoofId);
-        if (host != null) NativeCreator.ApplyLayers(doc, pd, host, new ApplyReport());
+        if (host != null)
+        {
+            try { TextureService.Unpaint(doc, host, lot); } catch { }
+            NativeCreator.ApplyLayers(doc, pd, host, new ApplyReport());
+        }
         return n;
     }
 
@@ -173,7 +208,7 @@ public static class LotService
         pd.Lots.Where(l => roofId == null || l.RoofId == roofId).Select(l => ResultStore.Deserialize(l.ResultJson)).Where(r => r != null).ToList();
 }
 
-/// <summary>Cria elementos nativos do Revit: paredes (platibanda), aberturas, calhas, guarda-corpos e camadas do tipo.</summary>
+/// <summary>Cria elementos nativos do Revit: paredes (platibanda), aberturas e camadas do tipo.</summary>
 public static class NativeCreator
 {
     public static void Create(Document doc, LotRecord lot, GenResult r, Element host, ApplyReport rep)
@@ -221,8 +256,6 @@ public static class NativeCreator
             }
             else rep.Messages.Add("Aberturas não recortadas: o hospedeiro não é telhado/piso nativo.");
         }
-        CreateGutters(doc, lot, r, host, rep);
-        CreateRailings(doc, lot, r, host, rep);
     }
 
     static WallType ResolveWallType(Document doc, LotRecord lot)
@@ -231,143 +264,6 @@ public static class NativeCreator
         try { name = Core.Settings.CoverTemplate.FromJson(lot.TemplateJson)?.Parapet?.WallType; } catch { }
         var types = new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>().Where(t => t.Kind == WallKind.Basic).ToList();
         return types.FirstOrDefault(t => t.Name == name) ?? types.OrderBy(t => Math.Abs(t.Width - Conv.ToFt(0.15))).FirstOrDefault();
-    }
-
-    // ------------------------------------------------------------------ calhas nativas (Telhado › Calha)
-    static void CreateGutters(Document doc, LotRecord lot, GenResult r, Element host, ApplyReport rep)
-    {
-        if (r.Gutters.Count == 0) return;
-        if (host is not RoofBase)
-        {
-            rep.Messages.Add("Calhas: o hospedeiro não é um telhado nativo; use Telhado › Calha do Revit manualmente.");
-            return;
-        }
-        string name = null;
-        try { name = Core.Settings.CoverTemplate.FromJson(lot.TemplateJson)?.Drainage?.RevitGutterType; } catch { }
-        var types = new FilteredElementCollector(doc).OfClass(typeof(GutterType)).Cast<GutterType>().OrderBy(t => t.Name).ToList();
-        var type = types.FirstOrDefault(t => t.Name == name) ?? types.FirstOrDefault();
-        if (type == null)
-        {
-            rep.Messages.Add("Calhas: o projeto não tem nenhum tipo de calha (Telhado › Calha). Carregue um perfil de calha e gere de novo; o dimensionamento e os condutores foram criados.");
-            return;
-        }
-        var edges = RoofEdges(host);
-        int i = 0;
-        foreach (var run in r.Gutters)
-        {
-            var refs = new List<Reference>();
-            for (int k = 0; k + 1 < run.Count; k++)
-            {
-                var e = MatchEdge(edges, Conv.P(run[k]), Conv.P(run[k + 1]));
-                if (e != null && !refs.Any(x => x.EqualTo(e.Reference))) refs.Add(e.Reference);
-            }
-            if (refs.Count == 0) { rep.Messages.Add($"Calha {i + 1}: nenhuma borda do telhado encontrada no beiral; use Telhado › Calha."); i++; continue; }
-            // tenta uma calha contínua; se o Revit recusar (bordas não encadeadas), uma por borda
-            try
-            {
-                var ra = new ReferenceArray();
-                foreach (var x in refs) ra.Append(x);
-                var g = doc.Create.NewGutter(type, ra);
-                lot.Natives[$"CALHA-{++i}"] = g.UniqueId; rep.Natives++;
-            }
-            catch
-            {
-                foreach (var x in refs)
-                {
-                    try { var g = doc.Create.NewGutter(type, x); lot.Natives[$"CALHA-{++i}"] = g.UniqueId; rep.Natives++; }
-                    catch (Exception ex) { rep.Messages.Add($"Calha {i + 1}: {ex.Message}"); }
-                }
-            }
-        }
-    }
-
-    sealed record EdgeRef(Reference Reference, XYZ A, XYZ B);
-
-    static List<EdgeRef> RoofEdges(Element host)
-    {
-        var list = new List<EdgeRef>();
-        var opt = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
-        var ge = host.get_Geometry(opt);
-        if (ge == null) return list;
-        foreach (var o in ge)
-        {
-            if (o is not Solid sol || sol.Edges.Size == 0) continue;
-            foreach (Edge e in sol.Edges)
-            {
-                if (e.Reference == null || e.AsCurve() is not Line ln) continue;
-                var a = ln.GetEndPoint(0); var b = ln.GetEndPoint(1);
-                if (Math.Abs(a.Z - b.Z) > 0.01) continue; // beiral = borda horizontal
-                list.Add(new EdgeRef(e.Reference, a, b));
-            }
-        }
-        return list;
-    }
-
-    /// <summary>Borda horizontal do telhado alinhada ao trecho do beiral: a mais próxima em planta e, entre as próximas, a mais alta.</summary>
-    static EdgeRef MatchEdge(List<EdgeRef> edges, XYZ a, XYZ b)
-    {
-        var d = new XYZ(b.X - a.X, b.Y - a.Y, 0);
-        var len = d.GetLength();
-        if (len < 0.05) return null;
-        d = d / len;
-        double Dist(XYZ p) { var v = new XYZ(p.X - a.X, p.Y - a.Y, 0); return Math.Abs(v.X * d.Y - v.Y * d.X); }
-        double T(XYZ p) => (p.X - a.X) * d.X + (p.Y - a.Y) * d.Y;
-        var cands = edges.Select(e =>
-        {
-            var ed = new XYZ(e.B.X - e.A.X, e.B.Y - e.A.Y, 0);
-            var el = ed.GetLength();
-            if (el < 0.05) return (E: e, Dist: double.MaxValue);
-            var par = Math.Abs((ed / el).DotProduct(d));
-            if (par < 0.995) return (E: e, Dist: double.MaxValue);
-            double t0 = Math.Min(T(e.A), T(e.B)), t1 = Math.Max(T(e.A), T(e.B));
-            var overlap = Math.Min(t1, len) - Math.Max(t0, 0);
-            if (overlap < Math.Min(len, el) * 0.5) return (E: e, Dist: double.MaxValue);
-            return (E: e, Dist: Math.Max(Dist(e.A), Dist(e.B)));
-        }).Where(x => x.Dist < Conv.ToFt(0.5)).ToList();
-        if (cands.Count == 0) return null;
-        var best = cands.Min(x => x.Dist);
-        return cands.Where(x => x.Dist < best + Conv.ToFt(0.03)).OrderByDescending(x => x.E.A.Z).First().E;
-    }
-
-    // ------------------------------------------------------------------ guarda-corpos nativos
-    static void CreateRailings(Document doc, LotRecord lot, GenResult r, Element host, ApplyReport rep)
-    {
-        if (r.Railings.Count == 0) return;
-        string name = null;
-        try { name = Core.Settings.CoverTemplate.FromJson(lot.TemplateJson)?.Safety?.RailingType; } catch { }
-        var types = new FilteredElementCollector(doc).OfClass(typeof(RailingType)).Cast<RailingType>().OrderBy(t => t.Name).ToList();
-        var type = types.FirstOrDefault(t => t.Name == name) ?? types.FirstOrDefault(t => t.Name.Contains("1100")) ?? types.FirstOrDefault();
-        if (type == null) { rep.Messages.Add("Guarda-corpo: o projeto não tem tipos de guarda-corpo; carregue um e gere de novo."); return; }
-        var level = host != null ? doc.GetElement(host.LevelId) as Level : null;
-        level ??= new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).FirstOrDefault();
-        if (level == null) return;
-        int i = 0;
-        foreach (var spec in r.Railings)
-        {
-            try
-            {
-                if (spec.Path.Count < 2) continue;
-                var z = level.ProjectElevation;
-                var curves = new List<Curve>();
-                for (int k = 0; k + 1 < spec.Path.Count; k++)
-                {
-                    var a = Conv.P(spec.Path[k]); var b = Conv.P(spec.Path[k + 1]);
-                    var pa = new XYZ(a.X, a.Y, z); var pb = new XYZ(b.X, b.Y, z);
-                    if (pa.DistanceTo(pb) > 0.05) curves.Add(Line.CreateBound(pa, pb));
-                }
-                if (curves.Count == 0) continue;
-                var rail = Railing.Create(doc, CurveLoop.Create(curves), type.Id, level.Id);
-                var baseZ = Conv.ToFt(spec.Path.Min(p => p.Z)) - level.ProjectElevation;
-                rail.get_Parameter(BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET)?.Set(baseZ);
-                lot.Natives[spec.Key ?? $"GC-{++i}"] = rail.UniqueId;
-                rep.Natives++;
-            }
-            catch (Exception ex) { rep.Messages.Add($"Guarda-corpo {spec.Key}: {ex.Message}"); }
-        }
-        var typeH = type.get_Parameter(BuiltInParameter.STAIRS_RAILING_HEIGHT)?.AsDouble() ?? 0;
-        var wanted = r.Railings.Max(x => x.Height);
-        if (typeH > 0 && Conv.ToM(typeH) + 0.005 < wanted)
-            rep.Messages.Add($"Guarda-corpo: o tipo '{type.Name}' tem {Conv.ToM(typeH):0.00} m, abaixo da altura exigida de {wanted:0.00} m (NR-35/NBR 14718). Escolha outro tipo.");
     }
 
     // ------------------------------------------------------------------ camadas no tipo nativo

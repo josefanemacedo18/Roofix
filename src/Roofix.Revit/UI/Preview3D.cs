@@ -9,7 +9,7 @@ using Roofix.Core.Model;
 
 namespace Roofix.Revit.UI;
 
-/// <summary>Prévia 3D leve (WPF): peças simplificadas, águas translúcidas, órbita/zoom/pan com o mouse.</summary>
+/// <summary>Prévia 3D leve (WPF): peças com o perfil real (telhas, calhas, cumeeiras) ou simplificadas, águas translúcidas, órbita/zoom/pan com o mouse.</summary>
 public sealed class Preview3D : Border
 {
     readonly Viewport3D _vp = new();
@@ -157,6 +157,7 @@ public sealed class Preview3D : Border
     {
         if (util && !double.IsNaN(e.Utilization))
             return e.Utilization > 1 ? Color.FromRgb(210, 40, 40) : e.Utilization > 0.85 ? Color.FromRgb(240, 160, 20) : Color.FromRgb(60, 160, 70);
+        if (Infrastructure.Materials.Hex(e.Color) is { } hx) return Color.FromRgb(hx.R, hx.G, hx.B);
         var m = e.MaterialName ?? "";
         if (m.Contains("Madeira")) return Color.FromRgb(176, 122, 70);
         if (m.Contains("laminado")) return Color.FromRgb(95, 105, 120);
@@ -184,68 +185,82 @@ public sealed class Preview3D : Border
         }
         var byColor = new Dictionary<Color, MeshBuilder>();
         int count = 0;
+        MeshBuilder Mesh(Color c) { if (!byColor.TryGetValue(c, out var mb)) byColor[c] = mb = new MeshBuilder(); return mb; }
+        void Draw(GenElement e, Color c)
+        {
+            var mb = Mesh(c);
+            switch (e.Kind)
+            {
+                case ShapeKind.Composite:
+                    foreach (var part in e.Parts ?? new List<GenElement>())
+                        Draw(part, part.Color != null || part.MaterialName != e.MaterialName ? ColorOf(part, false) : c);
+                    break;
+                case ShapeKind.Member:
+                {
+                    var ax = e.End - e.Start; if (ax.Length < 1e-6) break;
+                    var up = Gen.UpFor(ax, e.Up.IsZero() ? Vec3.UnitZ : e.Up);
+                    var side = Gen.SideFor(ax, up);
+                    if (e.CustomProfile != null && e.CustomProfile.Count > 0 && e.CustomProfile[0].Count >= 3)
+                    {
+                        // perfil real extrudado (telhas, calhas, cumeeiras): só as faces laterais, leve
+                        var loop = e.CustomProfile[0];
+                        for (int i = 0; i < loop.Count; i++)
+                        {
+                            var a = e.Start + side * loop[i].X + up * loop[i].Y;
+                            var b = e.Start + side * loop[(i + 1) % loop.Count].X + up * loop[(i + 1) % loop.Count].Y;
+                            mb.Quad(a, b, b + ax, a + ax);
+                        }
+                    }
+                    else
+                    {
+                        var (w, h) = profileSize?.Invoke(e.Profile) ?? (0.05, 0.05);
+                        mb.Box(e.Start - side * (w / 2) - up * (h / 2), ax, side * w, up * h);
+                    }
+                    Grow(e.Start); Grow(e.End);
+                    break;
+                }
+                case ShapeKind.Box:
+                {
+                    var x = e.AxisX.Normalize(); var y = e.AxisY.Normalize(); var z = x.Cross(y).Normalize();
+                    var o = e.Center - x * (e.SizeX / 2) - y * (e.SizeY / 2) - z * (e.SizeZ / 2);
+                    mb.Box(o, x * e.SizeX, y * e.SizeY, z * e.SizeZ);
+                    Grow(e.Center);
+                    break;
+                }
+                case ShapeKind.Cylinder:
+                {
+                    var ax = e.End - e.Start; if (ax.Length < 1e-6) break;
+                    var u = ax.Normalize().AnyPerpendicular(); var v = ax.Normalize().Cross(u);
+                    var r = Math.Max(e.Radius, 0.004);
+                    const int n = 10;
+                    for (int i = 0; i < n; i++)
+                    {
+                        double a0 = 2 * Math.PI * i / n, a1 = 2 * Math.PI * (i + 1) / n;
+                        var p0 = e.Start + (u * Math.Cos(a0) + v * Math.Sin(a0)) * r; var p1 = e.Start + (u * Math.Cos(a1) + v * Math.Sin(a1)) * r;
+                        mb.Quad(p0, p1, p1 + ax, p0 + ax);
+                    }
+                    Grow(e.Start); Grow(e.End);
+                    break;
+                }
+                case ShapeKind.Slab:
+                {
+                    if (e.Polygon == null || e.Polygon.Count < 3) break;
+                    var top = e.Polygon.Select(p => p + e.Normal * e.Thickness).ToList();
+                    mb.Polygon(e.Polygon); mb.Polygon(top);
+                    for (int i = 0; i < e.Polygon.Count; i++)
+                    {
+                        var a = e.Polygon[i]; var b = e.Polygon[(i + 1) % e.Polygon.Count];
+                        mb.Quad(a, b, top[(i + 1) % top.Count], top[i]);
+                    }
+                    foreach (var p in e.Polygon) Grow(p);
+                    break;
+                }
+            }
+        }
         foreach (var e in elements ?? Enumerable.Empty<GenElement>())
         {
             if (++count > 12000) break;
-            var c = ColorOf(e, ColorByUtilization);
-            if (!byColor.TryGetValue(c, out var mb)) byColor[c] = mb = new MeshBuilder();
-            try
-            {
-                switch (e.Kind)
-                {
-                    case ShapeKind.Member:
-                    {
-                        var (w, h) = profileSize?.Invoke(e.Profile) ?? (0.05, 0.05);
-                        if (e.CustomProfile != null && e.CustomProfile.Count > 0)
-                        {
-                            var pts = e.CustomProfile.SelectMany(l => l).ToList();
-                            w = Math.Max(0.005, pts.Max(p => p.X) - pts.Min(p => p.X)); h = Math.Max(0.005, pts.Max(p => p.Y) - pts.Min(p => p.Y));
-                        }
-                        var ax = e.End - e.Start; if (ax.Length < 1e-6) break;
-                        var up = Gen.UpFor(ax, e.Up.IsZero() ? Vec3.UnitZ : e.Up);
-                        var side = Gen.SideFor(ax, up);
-                        mb.Box(e.Start - side * (w / 2) - up * (h / 2), ax, side * w, up * h);
-                        Grow(e.Start); Grow(e.End);
-                        break;
-                    }
-                    case ShapeKind.Box:
-                    {
-                        var x = e.AxisX.Normalize(); var y = e.AxisY.Normalize(); var z = x.Cross(y).Normalize();
-                        var o = e.Center - x * (e.SizeX / 2) - y * (e.SizeY / 2) - z * (e.SizeZ / 2);
-                        mb.Box(o, x * e.SizeX, y * e.SizeY, z * e.SizeZ);
-                        Grow(e.Center);
-                        break;
-                    }
-                    case ShapeKind.Cylinder:
-                    {
-                        var ax = e.End - e.Start; if (ax.Length < 1e-6) break;
-                        var u = ax.Normalize().AnyPerpendicular(); var v = ax.Normalize().Cross(u);
-                        var r = Math.Max(e.Radius, 0.004);
-                        const int n = 8;
-                        for (int i = 0; i < n; i++)
-                        {
-                            double a0 = 2 * Math.PI * i / n, a1 = 2 * Math.PI * (i + 1) / n;
-                            var p0 = e.Start + (u * Math.Cos(a0) + v * Math.Sin(a0)) * r; var p1 = e.Start + (u * Math.Cos(a1) + v * Math.Sin(a1)) * r;
-                            mb.Quad(p0, p1, p1 + ax, p0 + ax);
-                        }
-                        Grow(e.Start); Grow(e.End);
-                        break;
-                    }
-                    case ShapeKind.Slab:
-                    {
-                        if (e.Polygon == null || e.Polygon.Count < 3) break;
-                        var top = e.Polygon.Select(p => p + e.Normal * e.Thickness).ToList();
-                        mb.Polygon(e.Polygon); mb.Polygon(top);
-                        for (int i = 0; i < e.Polygon.Count; i++)
-                        {
-                            var a = e.Polygon[i]; var b = e.Polygon[(i + 1) % e.Polygon.Count];
-                            mb.Quad(a, b, top[(i + 1) % top.Count], top[i]);
-                        }
-                        foreach (var p in e.Polygon) Grow(p);
-                        break;
-                    }
-                }
-            }
+            try { Draw(e, ColorOf(e, ColorByUtilization)); }
             catch { /* prévia é tolerante */ }
         }
         foreach (var kv in byColor) if (kv.Value.P.Count > 0) group.Children.Add(kv.Value.Model(kv.Key, kv.Key.R == 120 && kv.Key.G == 180));

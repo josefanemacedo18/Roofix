@@ -101,47 +101,35 @@ public sealed class App : IExternalApplication
         var water = WColor.FromRgb(0x1E, 0x6F, 0xB8);
         var slab = WColor.FromRgb(0x55, 0x6B, 0x7A);
         var open = WColor.FromRgb(0x2A, 0x8C, 0x9E);
-        var safe = WColor.FromRgb(0xD9, 0x8E, 0x04);
-        var equip = WColor.FromRgb(0x4E, 0x5B, 0x9C);
+        var detail = WColor.FromRgb(0x4E, 0x5B, 0x9C);
         var green = WColor.FromRgb(0x2E, 0x7D, 0x32);
         var gray = WColor.FromRgb(0x55, 0x55, 0x55);
 
         var p1 = app.CreateRibbonPanel(tab, "Início");
-        p1.AddItem(B<CmdGerarTudo>("Gerar\ntudo", "Gera a cobertura completa com um clique: estrutura, telhamento, calhas, ventilação e segurança, a partir de um modelo pronto ou de um comando em português.", "★", brown));
+        p1.AddItem(B<CmdGerarTudo>("Gerar\ntudo", "Gera de uma vez, sobre o telhado nativo selecionado: madeiramento/ferragem, telhas, cumeeira e calhas, a partir de um modelo pronto ou de um comando em português.", "★", brown));
 
-        var p2 = app.CreateRibbonPanel(tab, "Estrutura");
-        p2.AddItem(T<CmdEstrutura>(Tools.Estrutura, "▲", wood));
-        p2.AddItem(B<CmdOtimizar>("Sugerir\nalternativas", "Compara sistemas, espaçamentos e tipos de tesoura e sugere a opção mais econômica que atende.", "$", wood));
+        var p2 = app.CreateRibbonPanel(tab, "Telhado");
+        p2.AddItem(T<CmdCobertura>(Tools.Cobertura, "≋", tile));
+        p2.AddItem(T<CmdCumeeira>(Tools.Cumeeira, "∧", tile));
+        p2.AddStackedItems(T<CmdLanternim>(Tools.Lanternim, "⌂", open), T<CmdVentilacao>(Tools.Ventilacao, "~", open));
 
-        var p3 = app.CreateRibbonPanel(tab, "Cobertura");
-        p3.AddItem(T<CmdCobertura>(Tools.Cobertura, "≋", tile));
-        p3.AddItem(T<CmdDrenagem>(Tools.Drenagem, "⌄", water));
-        p3.AddStackedItems(T<CmdLanternim>(Tools.Lanternim, "⌂", open), T<CmdVentilacao>(Tools.Ventilacao, "~", open));
+        var p3 = app.CreateRibbonPanel(tab, "Estrutura");
+        p3.AddItem(T<CmdEstrutura>(Tools.Estrutura, "▲", wood));
 
-        var p4 = app.CreateRibbonPanel(tab, "Laje");
-        p4.AddItem(T<CmdLaje>(Tools.Laje, "▭", slab));
-        p4.AddStackedItems(T<CmdPlatibanda>(Tools.Platibanda, "▐", slab), T<CmdTelhadoVerde>(Tools.TelhadoVerde, "♣", green), T<CmdInvertida>(Tools.Invertida, "≡", slab));
+        var p4 = app.CreateRibbonPanel(tab, "Calhas");
+        p4.AddItem(T<CmdDrenagem>(Tools.Drenagem, "⌄", water));
 
-        var p5 = app.CreateRibbonPanel(tab, "Segurança");
-        var sp = (PulldownButton)p5.AddItem(new PulldownButtonData("RoofixSeguranca", "Segurança") { LargeImage = Icon("!", safe, 32), Image = Icon("!", safe, 16), ToolTip = "Linha de vida, ancoragens, guarda-corpo, escada, alçapão e passarelas (NR-35)." });
-        sp.AddPushButton(T<CmdLinhaDeVida>(Tools.LinhaDeVida, "—", safe));
-        sp.AddPushButton(T<CmdAncoragens>(Tools.Ancoragens, "●", safe));
-        sp.AddPushButton(T<CmdGuardaCorpo>(Tools.GuardaCorpo, "╥", safe));
-        sp.AddPushButton(T<CmdEscada>(Tools.Escada, "#", safe));
-        sp.AddPushButton(T<CmdAlcapao>(Tools.Alcapao, "▣", safe));
-        sp.AddPushButton(T<CmdPassarela>(Tools.Passarela, "=", safe));
+        var p5 = app.CreateRibbonPanel(tab, "Detalhe");
+        p5.AddItem(B<CmdCorte>("Corte de\ndetalhamento", "Cria um corte do telhado a partir do modelo (beiral, cumeeira ou transversal), na escala e no estilo escolhidos, sem textos nem cotas.", "⊏", detail,
+            "Clique em um ponto da borda do telhado (beiral) ou da cumeeira: o corte é criado perpendicular a ela, justo no detalhe."));
 
-        var p6 = app.CreateRibbonPanel(tab, "Equipamentos");
-        p6.AddItem(T<CmdFotovoltaico>(Tools.Fotovoltaico, "☀", equip));
-        var ep = (PulldownButton)p6.AddItem(new PulldownButtonData("RoofixEquip", "Equipamentos") { LargeImage = Icon("⚙", equip, 32), Image = Icon("⚙", equip, 16), ToolTip = "Caixa d'água, ar-condicionado, mastros e SPDA." });
-        ep.AddPushButton(T<CmdCaixaDagua>(Tools.CaixaDagua, "▤", equip));
-        ep.AddPushButton(T<CmdArCondicionado>(Tools.ArCondicionado, "❄", equip));
-        ep.AddPushButton(T<CmdMastro>(Tools.Mastro, "|", equip));
-        ep.AddPushButton(T<CmdSpda>(Tools.Spda, "ϟ", equip));
+        var p6 = app.CreateRibbonPanel(tab, "Laje");
+        p6.AddItem(T<CmdLaje>(Tools.Laje, "▭", slab));
+        p6.AddStackedItems(T<CmdPlatibanda>(Tools.Platibanda, "▐", slab), T<CmdTelhadoVerde>(Tools.TelhadoVerde, "♣", green), T<CmdInvertida>(Tools.Invertida, "≡", slab));
 
         var p7 = app.CreateRibbonPanel(tab, "Resultados");
         p7.AddItem(B<CmdQuantitativos>("Quanti-\ntativos", "Quantitativos, custos, romaneio de peças, plano de corte, etapas e exportação (Excel, PDF, CSV, JSON, DSTV). Selecione um telhado para filtrar.", "Σ", green));
-        p7.AddItem(B<CmdValidar>("Validar", "Verifica inclinações, dimensionamento, completude, NR-35, colisões e regras do escritório; checklist da obra.", "✓", green));
+        p7.AddItem(B<CmdValidar>("Validar", "Verifica inclinações mínimas das telhas, dimensionamento, calhas (NBR 10844), completude, colisões e regras do escritório; checklist da obra.", "✓", green));
         p7.AddStackedItems(
             B<CmdLotes>("Lotes", "Regenerar, selecionar, isolar, travar ou excluir o que foi gerado.", "≣", gray),
             B<CmdRegenerar>("Regenerar", "Regenera os lotes do telhado selecionado (ou de todo o projeto) após alterações.", "↻", gray),
@@ -220,6 +208,7 @@ public sealed class App : IExternalApplication
             var lots = pd.Lots.Where(l => roofs.Contains(l.RoofId)).ToList();
             if (lots.Count == 0) return;
             Suppress = true;
+            Workflow.PrebakeFamilies(doc, lots, pd);
             using var t = new Transaction(doc, "Roofix: atualização automática");
             WarningSwallower.Attach(t);
             t.Start();
@@ -251,7 +240,7 @@ public sealed class RoofUpdater : IUpdater
     public UpdaterId GetUpdaterId() => _id;
     public ChangePriority GetChangePriority() => ChangePriority.FloorsRoofsStructuralWalls;
     public string GetUpdaterName() => "Roofix: atualização de coberturas";
-    public string GetAdditionalInformation() => "Regenera estrutura, telhamento e demais itens do Roofix quando o telhado muda (opção 'Atualização automática').";
+    public string GetAdditionalInformation() => "Regenera madeiramento, telhas, cumeeira, calhas e demais itens do Roofix quando o telhado muda (opção 'Atualização automática').";
 }
 
 /// <summary>Painel lateral: informações da peça ou telhado selecionado.</summary>

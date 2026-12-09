@@ -3,7 +3,7 @@ using Roofix.Core.Model;
 
 namespace Roofix.Core.Generation;
 
-public enum ShapeKind { Member, Box, Cylinder, Slab, Lines }
+public enum ShapeKind { Member, Box, Cylinder, Slab, Lines, Composite }
 
 /// <summary>Categoria BIM em que o elemento é criado no Revit.</summary>
 public static class Cat
@@ -17,9 +17,6 @@ public static class Cat
     public const string Rufo = "Rufo";
     public const string Acabamento = "Acabamento";
     public const string Impermeabilizacao = "Impermeabilizacao";
-    public const string Seguranca = "Seguranca";
-    public const string Equipamento = "Equipamento";
-    public const string Spda = "SPDA";
     public const string Abertura = "Abertura";
     public const string Vidro = "Vidro";
     public const string Analise = "Analise";
@@ -114,6 +111,15 @@ public sealed class GenElement
     public double Thickness { get; set; }
     public List<Segment3> Lines { get; set; }
 
+    // Recorte: o sólido é intersectado com o prisma do polígono (extrudado ±ClipDepth ao longo de ClipNormal) e os furos são subtraídos
+    public List<Vec3> ClipPolygon { get; set; }
+    public List<List<Vec3>> ClipHoles { get; set; }
+    public Vec3 ClipNormal { get; set; }
+    public double ClipDepth { get; set; } = 0.5;
+
+    /// <summary>Composite: partes criadas juntas como um único elemento (cada parte com seu material).</summary>
+    public List<GenElement> Parts { get; set; }
+
     // Dados
     public double LengthM { get; set; }
     public double MassKg { get; set; }
@@ -151,6 +157,9 @@ public sealed class GenElement
         foreach (var c in Cuts) sb.Append(V(c.Point)).Append(V(c.Normal));
         if (CustomProfile != null) foreach (var l in CustomProfile) foreach (var p in l) sb.Append(R(p.X)).Append(R(p.Y));
         if (Lines != null) foreach (var l in Lines) sb.Append(V(l.A)).Append(V(l.B));
+        if (ClipPolygon != null) { sb.Append('C'); foreach (var p in ClipPolygon) sb.Append(V(p)); sb.Append(V(ClipNormal)).Append(R(ClipDepth)); }
+        if (ClipHoles != null) foreach (var h in ClipHoles) { sb.Append('H'); foreach (var p in h) sb.Append(V(p)); }
+        if (Parts != null) foreach (var part in Parts) sb.Append('P').Append(part.GeometryHash()).Append(part.MaterialName);
         return StableHash(sb.ToString());
     }
 }
@@ -214,12 +223,22 @@ public sealed class LayerSpec
     public bool Insulation { get; set; }
 }
 
-/// <summary>Guarda-corpo nativo do Revit ao longo de um caminho.</summary>
-public sealed class RailingSpec
+
+/// <summary>Telha aplicada como material/textura numa água (modo textura).</summary>
+public sealed class TextureSpec
 {
-    public string Key { get; set; }
-    public List<Vec3> Path { get; set; } = new();
-    public double Height { get; set; }
+    public int PlaneId { get; set; }
+    /// <summary>Ponto interno da água (para localizar a face no Revit).</summary>
+    public Vec3 Point { get; set; }
+    public Vec3 Normal { get; set; }
+    public string Tile { get; set; }
+    public string Material { get; set; }
+    public string Color { get; set; }
+    /// <summary>Módulo do desenho: largura (ao longo do beiral) e comprimento (no caimento), m.</summary>
+    public double ModuleWidth { get; set; }
+    public double ModuleLength { get; set; }
+    /// <summary>Direção do beiral (para alinhar o desenho).</summary>
+    public Vec3 Along { get; set; }
 }
 
 public sealed class GenResult
@@ -235,10 +254,8 @@ public sealed class GenResult
     public List<OpeningSpec> Openings { get; } = new();
     /// <summary>Camadas acrescentadas ao tipo nativo do hospedeiro (da mais baixa para a mais alta).</summary>
     public List<LayerSpec> Layers { get; } = new();
-    /// <summary>Trechos de beiral que recebem calha nativa (Telhado › Calha) do Revit.</summary>
-    public List<List<Vec3>> Gutters { get; } = new();
-    /// <summary>Guarda-corpos nativos (Guarda-corpo › Desenhar caminho) do Revit.</summary>
-    public List<RailingSpec> Railings { get; } = new();
+    /// <summary>Faces do telhado que recebem a telha como material (modo textura).</summary>
+    public List<TextureSpec> Textures { get; } = new();
     /// <summary>Aberturas que a estrutura deve contornar ao ser regenerada.</summary>
     public List<PlaneOpening> PlaneOpenings { get; } = new();
     /// <summary>Indicadores principais (nome → valor) mostrados no resumo.</summary>

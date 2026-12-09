@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Roofix.Core.Generation;
+using Autodesk.Revit.DB.Visual;
 using Roofix.Core.Geometry;
 
 namespace Roofix.Revit.Infrastructure;
@@ -58,9 +59,6 @@ public static class RfxCategories
         Cat.Impermeabilizacao => BuiltInCategory.OST_Roofs,
         Cat.Forro => BuiltInCategory.OST_Ceilings,
         Cat.Vidro => BuiltInCategory.OST_Windows,
-        Cat.Seguranca => BuiltInCategory.OST_SpecialityEquipment,
-        Cat.Equipamento => BuiltInCategory.OST_MechanicalEquipment,
-        Cat.Spda => BuiltInCategory.OST_ElectricalEquipment,
         _ => BuiltInCategory.OST_GenericModel
     };
 
@@ -105,7 +103,18 @@ public static class Materials
         ["Roofix Argamassa"] = (185, 180, 170, 0),
     };
 
-    public static ElementId Get(Document doc, string name, Dictionary<string, ElementId> cache)
+    /// <summary>Cor "#RRGGBB" → componentes (null se inválida).</summary>
+    public static (byte R, byte G, byte B)? Hex(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        var h = hex.Trim().TrimStart('#');
+        if (h.Length != 6) return null;
+        try { return (Convert.ToByte(h[..2], 16), Convert.ToByte(h.Substring(2, 2), 16), Convert.ToByte(h.Substring(4, 2), 16)); }
+        catch { return null; }
+    }
+
+    /// <summary>Material "Roofix …" existente ou novo. A cor vem da tabela, da cor do catálogo (hex) ou cinza.</summary>
+    public static ElementId Get(Document doc, string name, Dictionary<string, ElementId> cache, string colorHex = null)
     {
         if (string.IsNullOrWhiteSpace(name)) name = "Roofix Genérico";
         if (cache.TryGetValue(name, out var id) && id != ElementId.InvalidElementId) return id;
@@ -115,10 +124,26 @@ public static class Materials
         {
             var nid = Material.Create(doc, name);
             var mat = (Material)doc.GetElement(nid);
-            var c = Colors.TryGetValue(name, out var cc) ? cc : (R: (byte)160, G: (byte)160, B: (byte)160, T: 0);
+            var c = Colors.TryGetValue(name, out var cc) ? cc
+                : Hex(colorHex) is { } hx ? (hx.R, hx.G, hx.B, T: name.Contains("Policarbonato") || name.Contains("Vidro") || name.Contains("PRFV") ? 45 : 0)
+                : (R: (byte)160, G: (byte)160, B: (byte)160, T: 0);
             mat.Color = new Color(c.R, c.G, c.B);
             mat.Transparency = c.T;
             mat.MaterialClass = "Roofix";
+            mat.Shininess = name.Contains("esmaltada") || name.Contains("Aço") || name.Contains("Alumínio") || name.Contains("Cobre") ? 90 : 20;
+            // corte cheio, um pouco mais escuro: as peças ficam legíveis no corte de detalhamento
+            try
+            {
+                var solid = new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>()
+                    .FirstOrDefault(f => f.GetFillPattern().IsSolidFill && f.GetFillPattern().Target == FillPatternTarget.Drafting);
+                if (solid != null)
+                {
+                    mat.CutForegroundPatternId = solid.Id;
+                    mat.CutForegroundPatternColor = new Color((byte)(c.R * 0.8), (byte)(c.G * 0.8), (byte)(c.B * 0.8));
+                }
+            }
+            catch { }
+            Appearance.Assign(doc, mat, new Color(c.R, c.G, c.B), null, 0, 0);
             cache[name] = nid;
             return nid;
         }
@@ -127,5 +152,70 @@ public static class Materials
             cache[name] = ElementId.InvalidElementId;
             return ElementId.InvalidElementId;
         }
+    }
+}
+
+/// <summary>
+/// Aparência (vista Realista / renderização) dos materiais do Roofix: copia o ativo "Genérico" da biblioteca,
+/// aplica a cor e, opcionalmente, uma imagem com escala real (modo textura das telhas).
+/// </summary>
+public static class Appearance
+{
+    static Asset _generic;
+    static bool _searched;
+
+    static Asset Generic(Document doc)
+    {
+        if (_searched) return _generic;
+        _searched = true;
+        try
+        {
+            var lib = doc.Application.GetAssets(AssetType.Appearance);
+            _generic = lib.FirstOrDefault(a => a.Name == "Generic") ?? lib.FirstOrDefault(a => a.Name.IndexOf("Generic", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? lib.FirstOrDefault(a => a.Name.IndexOf("Genéric", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+        catch { _generic = null; }
+        return _generic;
+    }
+
+    /// <param name="bitmap">Imagem (PNG) aplicada como cor difusa; null = só a cor.</param>
+    /// <param name="sizeX">Tamanho real da imagem (m) na direção X.</param>
+    public static void Assign(Document doc, Material mat, Color color, string bitmap, double sizeX, double sizeY)
+    {
+        try
+        {
+            var g = Generic(doc);
+            if (g == null) return;
+            var taken = new HashSet<string>(new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Select(e => e.Name));
+            var name = mat.Name;
+            for (int k = 2; taken.Contains(name); k++) name = $"{mat.Name} {k}";
+            var aae = AppearanceAssetElement.Create(doc, name, g);
+            mat.AppearanceAssetId = aae.Id;
+            using var scope = new Autodesk.Revit.DB.Visual.AppearanceAssetEditScope(doc);
+            var a = scope.Start(aae.Id);
+            if (a.FindByName(Autodesk.Revit.DB.Visual.Generic.GenericDiffuse) is Autodesk.Revit.DB.Visual.AssetPropertyDoubleArray4d diffuse)
+            {
+                diffuse.SetValueAsColor(color);
+                if (!string.IsNullOrEmpty(bitmap) && File.Exists(bitmap))
+                {
+                    try
+                    {
+                        if (diffuse.NumberOfConnectedProperties == 0) diffuse.AddConnectedAsset("UnifiedBitmapSchema");
+                        if (diffuse.GetSingleConnectedAsset() is Asset bmp)
+                        {
+                            if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.UnifiedbitmapBitmap) is Autodesk.Revit.DB.Visual.AssetPropertyString path && path.IsValidValue(bitmap))
+                                path.Value = bitmap;
+                            if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.TextureRealWorldScaleX) is Autodesk.Revit.DB.Visual.AssetPropertyDistance sx && sizeX > 0)
+                                sx.Value = Conv.ToFt(sizeX) * 12; // a unidade padrão do ativo é polegada
+                            if (bmp.FindByName(Autodesk.Revit.DB.Visual.UnifiedBitmap.TextureRealWorldScaleY) is Autodesk.Revit.DB.Visual.AssetPropertyDistance sy && sizeY > 0)
+                                sy.Value = Conv.ToFt(sizeY) * 12;
+                        }
+                    }
+                    catch { /* fica só a cor */ }
+                }
+            }
+            scope.Commit(true);
+        }
+        catch (Exception ex) { Roofix.Revit.Services.Session.Log("Aparência: " + ex.Message); }
     }
 }

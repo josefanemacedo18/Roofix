@@ -91,6 +91,8 @@ public sealed class CmdEstrutura : ToolCommand { protected override string ToolI
 [Transaction(TransactionMode.Manual)]
 public sealed class CmdCobertura : ToolCommand { protected override string ToolId => Tools.Cobertura; }
 [Transaction(TransactionMode.Manual)]
+public sealed class CmdCumeeira : ToolCommand { protected override string ToolId => Tools.Cumeeira; }
+[Transaction(TransactionMode.Manual)]
 public sealed class CmdDrenagem : ToolCommand { protected override string ToolId => Tools.Drenagem; }
 [Transaction(TransactionMode.Manual)]
 public sealed class CmdLaje : ToolCommand { protected override string ToolId => Tools.Laje; }
@@ -100,28 +102,6 @@ public sealed class CmdPlatibanda : ToolCommand { protected override string Tool
 public sealed class CmdLanternim : ToolCommand { protected override string ToolId => Tools.Lanternim; }
 [Transaction(TransactionMode.Manual)]
 public sealed class CmdVentilacao : ToolCommand { protected override string ToolId => Tools.Ventilacao; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdLinhaDeVida : ToolCommand { protected override string ToolId => Tools.LinhaDeVida; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdAncoragens : ToolCommand { protected override string ToolId => Tools.Ancoragens; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdGuardaCorpo : ToolCommand { protected override string ToolId => Tools.GuardaCorpo; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdEscada : ToolCommand { protected override string ToolId => Tools.Escada; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdAlcapao : ToolCommand { protected override string ToolId => Tools.Alcapao; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdPassarela : ToolCommand { protected override string ToolId => Tools.Passarela; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdFotovoltaico : ToolCommand { protected override string ToolId => Tools.Fotovoltaico; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdCaixaDagua : ToolCommand { protected override string ToolId => Tools.CaixaDagua; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdArCondicionado : ToolCommand { protected override string ToolId => Tools.ArCondicionado; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdMastro : ToolCommand { protected override string ToolId => Tools.Mastro; }
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdSpda : ToolCommand { protected override string ToolId => Tools.Spda; }
 [Transaction(TransactionMode.Manual)]
 public sealed class CmdTelhadoVerde : ToolCommand { protected override string ToolId => Tools.TelhadoVerde; }
 [Transaction(TransactionMode.Manual)]
@@ -211,7 +191,7 @@ public sealed class CmdQuantitativos : RoofixCommand
     }
 }
 
-/// <summary>Validação: regras técnicas, NR-35, completude, regras do escritório e checklist.</summary>
+/// <summary>Validação: regras técnicas, completude, regras do escritório e checklist.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class CmdValidar : RoofixCommand
 {
@@ -316,7 +296,7 @@ public sealed class CmdLotes : RoofixCommand
             {
                 using var t = new Transaction(doc, "Roofix: " + w.Action);
                 t.Start();
-                foreach (var id in ids) { var e = doc.GetElement(id); if (e is DirectShape) Storage.SetLocked(e, w.Action == "travar"); }
+                foreach (var id in ids) { var e = doc.GetElement(id); if (e is DirectShape or FamilyInstance) Storage.SetLocked(e, w.Action == "travar"); }
                 t.Commit();
                 TaskDialog.Show("Roofix", $"{ids.Count} elemento(s) {(w.Action == "travar" ? "travado(s)" : "destravado(s)")}.");
                 return Result.Succeeded;
@@ -336,6 +316,7 @@ public sealed class CmdLotes : RoofixCommand
             default:
             {
                 ApplyReport rep;
+                Workflow.PrebakeFamilies(doc, lots, pd);
                 using (var tg = new TransactionGroup(doc, "Roofix: regenerar"))
                 {
                     tg.Start();
@@ -371,6 +352,7 @@ public sealed class CmdRegenerar : RoofixCommand
         if (roofIds == null && TaskDialog.Show("Roofix", $"Regenerar todos os {lots.Count} lotes do projeto?", TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No) != TaskDialogResult.Yes)
             return Result.Cancelled;
         ApplyReport rep;
+        Workflow.PrebakeFamilies(doc, lots, pd);
         using (var tg = new TransactionGroup(doc, "Roofix: regenerar"))
         {
             tg.Start();
@@ -385,36 +367,6 @@ public sealed class CmdRegenerar : RoofixCommand
         }
         TaskDialog.Show("Roofix", "Regeneração concluída: " + rep + (rep.Messages.Count > 0 ? "\n\n" + string.Join("\n", rep.Messages.Take(15)) : ""));
         return Result.Succeeded;
-    }
-}
-
-/// <summary>Sugere alternativas de estrutura mais econômicas e aplica a escolhida.</summary>
-[Transaction(TransactionMode.Manual)]
-public sealed class CmdOtimizar : RoofixCommand
-{
-    protected override Result Run(UIApplication app)
-    {
-        var uidoc = app.ActiveUIDocument;
-        var doc = uidoc.Document;
-        var roofs = Picker.Roofs(uidoc, false);
-        if (roofs.Count == 0) return Result.Cancelled;
-        var m = RoofReader.Analyze(doc, roofs[0], out _);
-        if (m.Planes.Count == 0 || m.Planes.All(p => p.IsFlat)) { TaskDialog.Show("Roofix", "A otimização de estrutura se aplica a telhados inclinados."); return Result.Cancelled; }
-        var pd = Storage.Load(doc);
-        var lot = LotService.FindSingle(pd, Tools.Estrutura, roofs[0].UniqueId);
-        var tpl = lot?.TemplateJson != null ? CoverTemplate.FromJson(lot.TemplateJson) : Storage.Template(pd);
-        var existing = LotService.Results(pd, roofs[0].UniqueId);
-        RoofixEngine.ApplyOpenings(m, existing.SelectMany(x => x.PlaneOpenings));
-        tpl.Framing.ExtraLoadByPlane = existing.Where(x => x.Tool != Tools.Estrutura).SelectMany(x => x.ExtraLoads).GroupBy(k => k.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
-        List<Optimizer.Option> options;
-        using (new WaitCursor()) options = Optimizer.SuggestFraming(m, tpl, Session.Catalog);
-        if (options.Count == 0) { TaskDialog.Show("Roofix", "Nenhuma alternativa válida foi encontrada para este telhado."); return Result.Cancelled; }
-        var w = new OptimizerWindow(options, Optimizer.Hints(m, tpl, existing));
-        if (Theme.ShowModal(w, app.MainWindowHandle) != true || string.IsNullOrEmpty(w.Action)) return Result.Cancelled;
-        var errs = TemplateEditor.ApplyAction(tpl, w.Action);
-        if (errs.Count > 0) { TaskDialog.Show("Roofix", string.Join("\n", errs)); return Result.Failed; }
-        uidoc.Selection.SetElementIds(new[] { roofs[0].Id });
-        return Workflow.Run(app, new[] { Tools.Estrutura }, tpl, "Estrutura (alternativa)");
     }
 }
 
@@ -455,7 +407,7 @@ public sealed class CmdCatalogo : RoofixCommand
         var td = new TaskDialog("Roofix")
         {
             MainInstruction = "Catálogo do Roofix",
-            MainContent = "Perfis, telhas, calhas, camadas, classes de madeira, aços, módulos FV, caixas d'água e preços ficam em:\n" + file,
+            MainContent = "Perfis, telhas, calhas, condutores, camadas, classes de madeira, aços e preços ficam em:\n" + file,
             CommonButtons = TaskDialogCommonButtons.Close
         };
         td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Editar catálogo", "Abre o arquivo no editor de texto. Salve e volte aqui para recarregar.");
@@ -535,7 +487,7 @@ public sealed class CmdTravar : RoofixCommand
     {
         var uidoc = app.ActiveUIDocument;
         var doc = uidoc.Document;
-        var els = uidoc.Selection.GetElementIds().Select(doc.GetElement).Where(e => e is DirectShape && Storage.Read(e) != null).ToList();
+        var els = uidoc.Selection.GetElementIds().Select(doc.GetElement).Where(e => e is DirectShape or FamilyInstance && Storage.Read(e) != null).ToList();
         if (els.Count == 0)
         {
             var refs = uidoc.Selection.PickObjects(ObjectType.Element, new RoofixFilter(), "Roofix: selecione as peças a travar/destravar e clique em Concluir");
@@ -553,7 +505,7 @@ public sealed class CmdTravar : RoofixCommand
 
     sealed class RoofixFilter : ISelectionFilter
     {
-        public bool AllowElement(Element e) => e is DirectShape && Storage.Read(e) != null;
+        public bool AllowElement(Element e) => e is DirectShape or FamilyInstance && Storage.Read(e) != null;
         public bool AllowReference(Reference r, XYZ p) => true;
     }
 }
@@ -582,7 +534,7 @@ public sealed class CmdSobre : RoofixCommand
         var td = new TaskDialog("Roofix")
         {
             MainInstruction = $"Roofix {v?.ToString(3)}",
-            MainContent = "Geração de coberturas completas no Revit: estrutura de madeira, aço e LSF, telhamento, calhas e rufos, lajes, platibandas, aberturas, segurança (NR-35), equipamentos, fotovoltaico, SPDA, telhados verdes, quantitativos, custos e validação.\n\n" +
+            MainContent = "Complemento ao telhado nativo do Revit: telhas do catálogo brasileiro em 3D ou textura, cumeeiras e espigões, madeiramento e ferragem com seção ideal (famílias do Revit), calhas paramétricas, rufos e condutores, corte de detalhamento, lajes impermeabilizadas, telhado verde, quantitativos, plano de corte e validação (NBR 7190, 8800, 14762, 10844, 6123, 15575).\n\n" +
                 "Os dimensionamentos são estimativas de pré-projeto e devem ser verificados por profissional habilitado.",
             FooterText = "Dados e registro: " + Session.DataDir
         };
@@ -595,4 +547,159 @@ public sealed class CmdSobre : RoofixCommand
 public sealed class ProjectAvailability : IExternalCommandAvailability
 {
     public bool IsCommandAvailable(UIApplication app, CategorySet selected) => app.ActiveUIDocument?.Document is { IsFamilyDocument: false };
+}
+
+/// <summary>
+/// Corte de detalhamento a partir do modelo: clique na borda (beiral) ou na cumeeira e o corte nasce perpendicular a ela,
+/// recortado justo no detalhe, na escala e estilo escolhidos, nível de detalhe Fino e sem anotações.
+/// </summary>
+[Transaction(TransactionMode.Manual)]
+public sealed class CmdCorte : RoofixCommand
+{
+    protected override Result Run(UIApplication app)
+    {
+        var uidoc = app.ActiveUIDocument;
+        var doc = uidoc.Document;
+        var roofs = Picker.Roofs(uidoc, false);
+        if (roofs.Count == 0) return Result.Cancelled;
+        var roof = roofs[0];
+        var m = RoofReader.Analyze(doc, roof, out _);
+        if (m.Planes.Count == 0) { TaskDialog.Show("Roofix", "O telhado selecionado não tem faces superiores planas."); return Result.Cancelled; }
+        var pd = Storage.Load(doc);
+        var tpl = Storage.Template(pd);
+        var w = new SettingsWindow("Corte de detalhamento", "O corte é criado a partir do modelo (telhado nativo e tudo o que o Roofix gerou), sem textos nem cotas: o detalhamento fica livre para o seu padrão de anotação.",
+            tpl.Detail, Workflow.Choices(doc));
+        if (Theme.ShowModal(w, app.MainWindowHandle) != true) return Result.Cancelled;
+        var s = tpl.Detail;
+
+        var prompt = s.Cut switch
+        {
+            DetailCut.Beiral => "clique na borda do beiral onde passa o corte",
+            DetailCut.Cumeeira => "clique na cumeeira onde passa o corte",
+            _ => "clique na água do telhado onde passa o corte (perpendicular ao beiral mais próximo)"
+        };
+        Reference pick;
+        try
+        {
+            pick = uidoc.Selection.PickObject(s.Cut == DetailCut.Transversal ? ObjectType.PointOnElement : ObjectType.Edge, new OnlyRoof(roof.Id), "Roofix: " + prompt);
+        }
+        catch (Autodesk.Revit.Exceptions.OperationCanceledException) { return Result.Cancelled; }
+        var gp = pick.GlobalPoint ?? (roof.GetGeometryObjectFromReference(pick) as Edge)?.Evaluate(0.5);
+        if (gp == null) return Result.Cancelled;
+        var click = Conv.V(gp);
+
+        // aresta de referência
+        bool Wanted(RoofEdge e) => s.Cut switch
+        {
+            DetailCut.Cumeeira => e.Type is EdgeType.Cumeeira || e.IsHorizontal && e.PlaneIds.Count > 1,
+            _ => e.IsHorizontal && e.Type is EdgeType.Beiral or EdgeType.Borda
+        };
+        var edge = m.Edges.Where(Wanted).OrderBy(e => DistXY(click, e)).FirstOrDefault() ?? m.Edges.Where(e => e.IsHorizontal).OrderBy(e => DistXY(click, e)).FirstOrDefault();
+        if (edge == null) { TaskDialog.Show("Roofix", "Nenhuma borda horizontal encontrada perto do clique."); return Result.Cancelled; }
+        var d = (edge.B - edge.A).Horizontal.Normalize();
+        var outward = s.Cut == DetailCut.Cumeeira ? Vec3.UnitZ.Cross(d).Normalize() : Roofix.Core.Covering.RoofGeometryHelpers.OutwardOf(m, edge).Horizontal.Normalize();
+        // ponto do corte: projeção do clique na aresta (beiral/cumeeira) ou o próprio clique (transversal)
+        var t = Math.Clamp((click - edge.A).Horizontal.Dot(d), 0.05, Math.Max(edge.Length - 0.05, 0.05));
+        var at = s.Cut == DetailCut.Transversal ? click : edge.A + d * t;
+
+        // eixos da vista: X = para fora (o beiral à direita), Y = vertical, Z = para o observador
+        var bx = outward; var by = Vec3.UnitZ; var bz = bx.Cross(by).Normalize();
+        double x0, x1, y0, y1;
+        var mg = s.Margin;
+        var ez = edge.A.Z;
+        switch (s.Cut)
+        {
+            case DetailCut.Beiral:
+                x0 = -(tpl.Framing.Overhang + 0.6 + mg); x1 = 0.35 + mg;
+                y0 = ez - 0.7 - mg; y1 = ez + 0.35 + mg;
+                break;
+            case DetailCut.Cumeeira:
+                x0 = -(1.0 + mg); x1 = 1.0 + mg;
+                y0 = ez - 1.0 - mg; y1 = ez + 0.35 + mg;
+                break;
+            default:
+                var xs = m.Planes.SelectMany(p => p.Outer).Select(p => (p - at).Dot(bx)).ToList();
+                x0 = xs.Min() - 0.5 - mg; x1 = xs.Max() + 0.5 + mg;
+                y0 = m.LevelElevation - 0.4 - mg; y1 = m.MaxZ + 0.4 + mg;
+                break;
+        }
+        var origin = new Vec3(at.X, at.Y, 0);
+
+        View view = null;
+        using (var tr = new Transaction(doc, "Roofix: corte de detalhamento"))
+        {
+            tr.Start();
+            var types = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().ToList();
+            var detailType = types.FirstOrDefault(v => v.ViewFamily == ViewFamily.Detail);
+            var sectionType = types.FirstOrDefault(v => v.ViewFamily == ViewFamily.Section);
+            var box = new BoundingBoxXYZ
+            {
+                Transform = MakeTransform(origin, bx, by, bz),
+                Min = new XYZ(Conv.ToFt(x0), Conv.ToFt(y0), -Conv.ToFt(s.Depth)),
+                Max = new XYZ(Conv.ToFt(x1), Conv.ToFt(y1), Conv.ToFt(0.02))
+            };
+            ViewSection vs = null;
+            if (detailType != null) try { vs = ViewSection.CreateDetail(doc, detailType.Id, box); } catch { vs = null; }
+            if (vs == null && sectionType != null) vs = ViewSection.CreateSection(doc, sectionType.Id, box);
+            if (vs == null) { tr.RollBack(); TaskDialog.Show("Roofix", "O projeto não tem tipo de vista de corte/detalhe."); return Result.Failed; }
+            var kind = s.Cut switch { DetailCut.Beiral => "beiral", DetailCut.Cumeeira => "cumeeira", _ => "corte transversal" };
+            var taken = new HashSet<string>(new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().Select(v => v.Name));
+            var name = $"Roofix · Detalhe {kind} · {roof.Name}";
+            for (int k = 2; taken.Contains(name); k++) name = $"Roofix · Detalhe {kind} · {roof.Name} ({k})";
+            try { vs.Name = name; } catch { }
+            if (!string.IsNullOrWhiteSpace(s.ViewTemplate))
+            {
+                var vt = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().FirstOrDefault(v => v.IsTemplate && v.Name == s.ViewTemplate);
+                if (vt != null) try { vs.ViewTemplateId = vt.Id; } catch { }
+            }
+            try { vs.Scale = Math.Max(1, s.Scale); } catch { }
+            try { vs.DetailLevel = ViewDetailLevel.Fine; } catch { }
+            try
+            {
+                vs.DisplayStyle = s.Style switch
+                {
+                    DetailStyle.Linhas => DisplayStyle.HLR,
+                    DetailStyle.CoresConsistentes => DisplayStyle.FlatColors,
+                    DetailStyle.Realista => DisplayStyle.RealisticWithEdges,
+                    _ => DisplayStyle.ShadingWithEdges
+                };
+            }
+            catch { }
+            try { vs.CropBoxActive = true; vs.CropBoxVisible = false; } catch { }
+            try { vs.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(1); } catch { }
+            if (s.HideAnnotations)
+                foreach (var bic in new[] { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Grids, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Elev,
+                    BuiltInCategory.OST_Callouts, BuiltInCategory.OST_CLines, BuiltInCategory.OST_Dimensions, BuiltInCategory.OST_TextNotes,
+                    BuiltInCategory.OST_ReferenceViewer, BuiltInCategory.OST_SectionBox })
+                    try { var c = Category.GetCategory(doc, bic); if (c != null && vs.CanCategoryBeHidden(c.Id)) vs.SetCategoryHidden(c.Id, true); } catch { }
+            view = vs;
+            tr.Commit();
+        }
+        try { uidoc.ActiveView = view; } catch { uidoc.RequestViewChange(view); }
+        return Result.Succeeded;
+    }
+
+    static double DistXY(Vec3 p, RoofEdge e)
+    {
+        var a = e.A.XY; var b = e.B.XY; var q = p.XY;
+        var ab = b - a; var l2 = ab.Dot(ab);
+        var t = l2 < 1e-12 ? 0 : Math.Clamp((q - a).Dot(ab) / l2, 0, 1);
+        return (a + ab * t - q).Length + Math.Abs(p.Z - (e.A.Z + (e.B.Z - e.A.Z) * t)) * 0.25;
+    }
+
+    static Transform MakeTransform(Vec3 origin, Vec3 x, Vec3 y, Vec3 z)
+    {
+        var tf = Transform.Identity;
+        tf.Origin = Conv.P(origin);
+        tf.BasisX = Conv.D(x); tf.BasisY = Conv.D(y); tf.BasisZ = Conv.D(z);
+        return tf;
+    }
+
+    sealed class OnlyRoof : ISelectionFilter
+    {
+        readonly ElementId _id;
+        public OnlyRoof(ElementId id) => _id = id;
+        public bool AllowElement(Element e) => e != null && e.Id == _id;
+        public bool AllowReference(Reference r, XYZ p) => true;
+    }
 }

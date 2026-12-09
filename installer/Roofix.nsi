@@ -37,7 +37,7 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "Roofix"
 !define MUI_UNICON "roofix.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Instalação do Roofix ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "O Roofix gera coberturas completas no Revit: estrutura de madeira, aço e LSF, telhamento, calhas e rufos, lajes, platibandas, aberturas, segurança (NR-35), equipamentos, fotovoltaico, SPDA, telhados verdes, quantitativos e validação.$\r$\n$\r$\nCompatível com Revit 2025, 2026 e 2027.$\r$\n$\r$\nFeche o Revit antes de continuar."
+!define MUI_WELCOMEPAGE_TEXT "O Roofix complementa o telhado nativo do Revit: telhas do catálogo brasileiro em 3D ou textura, cumeeiras, madeiramento e ferragem como famílias (com seção ideal), calhas paramétricas e condutores, corte de detalhamento, lajes, telhado verde, quantitativos e plano de corte.$\r$\n$\r$\nCompatível com Revit 2025, 2026 e 2027.$\r$\n$\r$\nFeche o Revit antes de continuar."
 !define MUI_COMPONENTSPAGE_TEXT_TOP "As versões do Revit encontradas neste computador já estão marcadas."
 !define MUI_FINISHPAGE_TITLE "Roofix instalado"
 !define MUI_FINISHPAGE_TEXT "Instalado em %AppData%\Autodesk\Revit\Addins.$\r$\n$\r$\nAbra o Revit: a guia Roofix aparece na fita.$\r$\n$\r$\nNa primeira abertura, o Revit pergunta se deve carregar o suplemento (não assinado): escolha 'Sempre carregar'."

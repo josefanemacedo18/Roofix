@@ -22,18 +22,30 @@ public sealed class SteelGrade
     public override string ToString() => Name;
 }
 
-public enum TileFamily { Ceramica, Concreto, Fibrocimento, Metalica, Sanduiche, Policarbonato, Shingle, Vidro }
+public enum TileFamily { Ceramica, Concreto, Fibrocimento, Metalica, Sanduiche, Plastico, Policarbonato, FibraDeVidro, Polialuminio, Shingle }
 public enum TileSupport { Ripas, Tercas, Deck }
 
+/// <summary>Perfil transversal da telha (corte paralelo ao beiral).</summary>
+public enum TileProfile { CapaCanal, Romana, Portuguesa, Francesa, Plan, Americana, DuploS, Ondulada, Trapezoidal, Plana, Shingle }
+
+/// <summary>Perfil da peça de cumeeira/espigão.</summary>
+public enum RidgeProfile { Capa, Angular, Trapezoidal, Plana }
+
+/// <summary>
+/// Telha do catálogo. Dimensões em metros. Valores de referência de fabricantes brasileiros: confira com o fabricante escolhido
+/// (inclinação mínima, galga e recobrimento variam por modelo).
+/// </summary>
 public sealed class TileSpec
 {
     public string Name { get; set; }
     public TileFamily Family { get; set; }
+    public TileProfile Profile { get; set; }
+    /// <summary>Peças por m² (telhas pequenas) ou 1 para chapas vendidas por m².</summary>
     public double UnitsPerM2 { get; set; }
     public double MinSlopePct { get; set; }
     public double MaxSlopePct { get; set; } = 400;
     public double WeightKgM2 { get; set; }
-    /// <summary>Galga (espaçamento de ripas), m. 0 = não usa ripas.</summary>
+    /// <summary>Galga (espaçamento de ripas) = comprimento útil por fiada, m. 0 = não usa ripas.</summary>
     public double GaugeM { get; set; }
     /// <summary>Espaçamento máximo entre terças (telhas em chapa), m.</summary>
     public double MaxPurlinSpacingM { get; set; }
@@ -43,22 +55,82 @@ public sealed class TileSpec
     public double FixingsPerM2 { get; set; }
     public string FixingName { get; set; }
     public string Unit { get; set; } = "un";
+    /// <summary>Espessura da peça/chapa, m.</summary>
     public double ThicknessM { get; set; } = 0.02;
+
+    // ---------- geometria ----------
+    /// <summary>Largura útil de uma peça ou chapa ao longo do beiral, m.</summary>
+    public double UsefulWidthM { get; set; } = 0.20;
+    /// <summary>Comprimento total da peça/chapa no sentido do caimento, m.</summary>
+    public double LengthM { get; set; } = 0.40;
+    /// <summary>Comprimento útil por fiada (peça menos recobrimento), m. Para telhas cerâmicas é a galga.</summary>
+    public double UsefulLengthM { get; set; } = 0.33;
+    /// <summary>Passo da onda (largura de um módulo do perfil), m.</summary>
+    public double WavePitchM { get; set; } = 0.20;
+    /// <summary>Altura da onda/nervura, m.</summary>
+    public double WaveHeightM { get; set; } = 0.06;
+    /// <summary>Avanço da telha além da borda do telhado no beiral, m.</summary>
+    public double EaveProjectionM { get; set; } = 0.05;
+    /// <summary>Cor de referência (#RRGGBB) para material e textura.</summary>
+    public string Color { get; set; } = "#B5532C";
+    /// <summary>Material Revit usado nas telhas.</summary>
+    public string Material { get; set; } = "Roofix Telha cerâmica";
+
+    // ---------- cumeeira ----------
+    public RidgeProfile Ridge { get; set; } = RidgeProfile.Capa;
+    /// <summary>Comprimento útil da peça de cumeeira, m.</summary>
+    public double RidgeUsefulLengthM { get; set; } = 0.33;
+    /// <summary>Largura da cumeeira (abertura das abas), m.</summary>
+    public double RidgeWidthM { get; set; } = 0.24;
+    /// <summary>Altura da cumeeira acima da linha da aresta, m.</summary>
+    public double RidgeHeightM { get; set; } = 0.11;
     public override string ToString() => Name;
 }
 
-public enum GutterShape { Semicircular, Retangular, Caixa }
+/// <summary>Formato da calha (modelos usuais no Brasil).</summary>
+public enum GutterShape
+{
+    /// <summary>Meia-cana (semicircular) com friso frontal.</summary>
+    Semicircular,
+    /// <summary>Retangular (quadrada) de beiral com friso.</summary>
+    Retangular,
+    /// <summary>Moldura (frente em "S"/ogee, tipo americana).</summary>
+    Moldura,
+    /// <summary>Trapezoidal (fundo menor que a boca).</summary>
+    Trapezoidal,
+    /// <summary>Calha de platibanda (caixa) com abas de encosto na parede e sob a telha.</summary>
+    Platibanda,
+    /// <summary>Calha de concreto/alvenaria impermeabilizada (moldada no local).</summary>
+    Alvenaria
+}
 
+/// <summary>Calha paramétrica. Dimensões em metros.</summary>
 public sealed class GutterSpec
 {
     public string Name { get; set; }
     public GutterShape Shape { get; set; }
     public string Material { get; set; }
+    /// <summary>Largura da boca, m.</summary>
     public double WidthM { get; set; }
+    /// <summary>Altura (profundidade), m.</summary>
     public double DepthM { get; set; }
     public double Manning { get; set; } = 0.011;
-    public double ThicknessM { get; set; } = 0.0015;
+    /// <summary>Espessura da chapa (ou da parede, na calha de alvenaria), m.</summary>
+    public double ThicknessM { get; set; } = 0.00065;
+    /// <summary>Desenvolvimento (largura da chapa antes da dobra), m. 0 = calculado.</summary>
     public double DevelopedWidthM { get; set; }
+    /// <summary>Diâmetro do friso (enrolado) da borda frontal, m. 0 = sem friso.</summary>
+    public double BeadM { get; set; } = 0.012;
+    /// <summary>Aba traseira (sobe atrás e entra sob a telha), m.</summary>
+    public double BackFlangeM { get; set; } = 0.06;
+    /// <summary>Quanto a borda frontal fica abaixo da traseira (o transbordo vai para fora), m.</summary>
+    public double FrontDropM { get; set; } = 0.01;
+    /// <summary>Platibanda: altura da aba de encosto na parede, m.</summary>
+    public double WallFlangeM { get; set; } = 0.15;
+    /// <summary>Trapezoidal / moldura: fundo em relação à boca (0–1).</summary>
+    public double BottomRatio { get; set; } = 0.7;
+    /// <summary>Cor de referência (#RRGGBB).</summary>
+    public string Color { get; set; } = "#B9BEC4";
     public override string ToString() => Name;
 }
 
@@ -79,27 +151,6 @@ public sealed class LayerSpec
     public double ThicknessM { get; set; }
     public double DensityKgM3 { get; set; }
     public double OverlapPct { get; set; }
-    public override string ToString() => Name;
-}
-
-public sealed class PvModule
-{
-    public string Name { get; set; }
-    public double WidthM { get; set; }
-    public double HeightM { get; set; }
-    public double PowerW { get; set; }
-    public double WeightKg { get; set; }
-    public double ThicknessM { get; set; } = 0.035;
-    public override string ToString() => Name;
-}
-
-public sealed class WaterTank
-{
-    public string Name { get; set; }
-    public double CapacityL { get; set; }
-    public double DiameterM { get; set; }
-    public double HeightM { get; set; }
-    public double WeightKg { get; set; }
     public override string ToString() => Name;
 }
 
@@ -128,8 +179,6 @@ public sealed class Catalog
     public List<GutterSpec> Gutters { get; set; } = new();
     public List<DownpipeSpec> Downpipes { get; set; } = new();
     public List<LayerSpec> Layers { get; set; } = new();
-    public List<PvModule> PvModules { get; set; } = new();
-    public List<WaterTank> WaterTanks { get; set; } = new();
     /// <summary>Preços por chave (perfil, material, item). Preço por kg para aço quando a chave é "kg:...".</summary>
     public List<PriceItem> Prices { get; set; } = new();
     public List<LaborRate> Labor { get; set; } = new();
@@ -150,10 +199,6 @@ public sealed class Catalog
         WoodClasses.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? WoodClasses.First();
     public SteelGrade Steel(string name) =>
         SteelGrades.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? SteelGrades.First();
-    public PvModule Pv(string name) =>
-        PvModules.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? PvModules.FirstOrDefault();
-    public WaterTank Tank(string name) =>
-        WaterTanks.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? WaterTanks.FirstOrDefault();
 
     public double PriceOf(string key) =>
         Prices.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))?.Price ?? 0;
@@ -201,8 +246,6 @@ public sealed class Catalog
             Merge(c.Gutters, u.Gutters, x => x.Name);
             Merge(c.Downpipes, u.Downpipes, x => x.Name);
             Merge(c.Layers, u.Layers, x => x.Name);
-            Merge(c.PvModules, u.PvModules, x => x.Name);
-            Merge(c.WaterTanks, u.WaterTanks, x => x.Name);
             Merge(c.Prices, u.Prices, x => x.Key);
             Merge(c.Labor, u.Labor, x => x.Key);
             foreach (var kv in u.StockLengths ?? new()) c.StockLengths[kv.Key] = kv.Value;

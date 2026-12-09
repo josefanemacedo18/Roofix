@@ -126,7 +126,7 @@ public sealed class ToolWindow : Window
     {
         "Framing" => "Estrutura", "Covering" => "Telhamento", "Drainage" => "Calhas", "FlatRoof" => "Laje",
         "Parapet" => "Platibanda", "Lantern" => "Lanternim", "Ventilation" => "Ventilação",
-        "Safety" => "Segurança", "Pv" => "Fotovoltaico", "Equipment" => "Equipamentos", "Spda" => "SPDA", "GreenRoof" => "Telhado verde",
+        "Ridge" => "Cumeeira", "Detail" => "Corte de detalhamento", "GreenRoof" => "Telhado verde",
         "InvertedRoof" => "Invertida", "General" => "Geral", _ => s
     };
 

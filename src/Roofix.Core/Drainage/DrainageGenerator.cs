@@ -16,24 +16,39 @@ public static class Hydraulics
     /// <summary>Área de contribuição de um plano inclinado: A = (a + h/2)·b, generalizada como projeção + h·b/2.</summary>
     public static double ContributionArea(double projectedArea, double rise, double eaveLength) => projectedArea + rise * eaveLength / 2;
 
-    /// <summary>Capacidade da calha (L/min) com lâmina de 75% da altura.</summary>
+    /// <summary>Capacidade da calha (L/min) pela fórmula de Manning com lâmina de 75% da altura (NBR 10844).</summary>
     public static double GutterCapacity(GutterSpec g, double slopePct)
     {
         double fill = 0.75;
         double S, P;
-        if (g.Shape == GutterShape.Semicircular)
+        switch (g.Shape)
         {
-            var R = g.WidthM / 2;
-            var h = Math.Min(fill * Math.Min(g.DepthM, R), R);
-            var theta = 2 * Math.Acos((R - h) / R);
-            S = R * R / 2 * (theta - Math.Sin(theta));
-            P = R * theta;
-        }
-        else
-        {
-            var h = fill * g.DepthM;
-            S = g.WidthM * h;
-            P = g.WidthM + 2 * h;
+            case GutterShape.Semicircular:
+            {
+                var R = g.WidthM / 2;
+                var h = Math.Min(fill * Math.Min(g.DepthM, R), R);
+                var theta = 2 * Math.Acos((R - h) / R);
+                S = R * R / 2 * (theta - Math.Sin(theta));
+                P = R * theta;
+                break;
+            }
+            case GutterShape.Trapezoidal:
+            {
+                var h = fill * g.DepthM;
+                var b = g.WidthM * Math.Clamp(g.BottomRatio, 0.3, 1);
+                var wh = b + (g.WidthM - b) * fill;
+                S = h * (b + wh) / 2;
+                P = b + 2 * Math.Sqrt(h * h + Math.Pow((wh - b) / 2, 2));
+                break;
+            }
+            default:
+            {
+                var h = fill * g.DepthM;
+                var k = g.Shape == GutterShape.Moldura ? 0.88 : 1.0;
+                S = g.WidthM * h * k;
+                P = g.WidthM * k + 2 * h;
+                break;
+            }
         }
         if (S <= 0 || P <= 0) return 0;
         var rh = S / P;
@@ -41,31 +56,23 @@ public static class Hydraulics
         return 60000 * S / g.Manning * Math.Pow(rh, 2.0 / 3) * Math.Sqrt(i);
     }
 
-    public static List<List<Vec2>> GutterProfile(GutterSpec g)
+    /// <summary>Calha do catálogo com as dimensões sob medida das configurações.</summary>
+    public static GutterSpec Customize(GutterSpec g, DrainageSettings s)
     {
-        var t = Math.Max(g.ThicknessM, 0.002);
-        var w = g.WidthM; var d = g.DepthM;
-        if (g.Shape == GutterShape.Semicircular)
+        var c = new GutterSpec
         {
-            var R = w / 2; var outer = new List<Vec2>(); var inner = new List<Vec2>();
-            int n = 16;
-            for (int k = 0; k <= n; k++)
-            {
-                var a = Math.PI + Math.PI * k / n;
-                outer.Add(new Vec2(R * Math.Cos(a), Math.Max(R * Math.Sin(a), -d)));
-            }
-            for (int k = n; k >= 0; k--)
-            {
-                var a = Math.PI + Math.PI * k / n;
-                inner.Add(new Vec2((R - t) * Math.Cos(a), Math.Max((R - t) * Math.Sin(a), -d + t)));
-            }
-            var poly = outer.Concat(inner).ToList();
-            return new() { Poly2.Clean(poly, 1e-5) };
-        }
-        return new()
-        {
-            new() { new(-w / 2, 0), new(-w / 2, -d), new(w / 2, -d), new(w / 2, 0), new(w / 2 - t, 0), new(w / 2 - t, -d + t), new(-w / 2 + t, -d + t), new(-w / 2 + t, 0) }
+            Name = g.Name, Shape = g.Shape, Material = g.Material, WidthM = g.WidthM, DepthM = g.DepthM, Manning = g.Manning, ThicknessM = g.ThicknessM,
+            DevelopedWidthM = g.DevelopedWidthM, BeadM = g.BeadM, BackFlangeM = g.BackFlangeM, FrontDropM = g.FrontDropM, WallFlangeM = g.WallFlangeM,
+            BottomRatio = g.BottomRatio, Color = g.Color
         };
+        bool custom = false;
+        if (!double.IsNaN(s.Width) && s.Width > 0.03) { c.WidthM = s.Width; custom = true; }
+        if (!double.IsNaN(s.Depth) && s.Depth > 0.02) { c.DepthM = s.Depth; custom = true; }
+        if (!double.IsNaN(s.Thickness) && s.Thickness > 0.0002) c.ThicknessM = s.Thickness;
+        if (!double.IsNaN(s.BackFlange) && s.BackFlange >= 0) c.BackFlangeM = s.BackFlange;
+        if (!double.IsNaN(s.Bead) && s.Bead >= 0) c.BeadM = s.Bead;
+        if (custom) { c.DevelopedWidthM = 0; c.Name = $"{g.Name} (sob medida {c.WidthM * 100:0}×{c.DepthM * 100:0} cm)"; }
+        return c;
     }
 }
 
@@ -80,31 +87,67 @@ public static class DrainageGenerator
         public double Area;
     }
 
-    public static GenResult Generate(RoofModel m, DrainageSettings s, Catalog.Catalog cat)
+    /// <summary>Bordas escolhidas pelos cliques (nenhum clique = beirais dos lados configurados).</summary>
+    public static List<RoofEdge> SelectedEdges(RoofModel m, DrainageSettings s, IReadOnlyList<Vec3> points, List<Issue> issues)
+    {
+        var candidates = m.Edges.Where(e => e.Type is EdgeType.Beiral or EdgeType.Borda && e.IsHorizontal).ToList();
+        if (points == null || points.Count == 0)
+            return m.EdgesOf(EdgeType.Beiral).Where(e => (s.Sides & RoofGeometryHelpers.SideOf(m.Plane(e.PlaneIds[0]).Downhill)) != 0).ToList();
+        var sel = new List<RoofEdge>();
+        foreach (var pt in points)
+        {
+            RoofEdge best = null; double bd = 0.6;
+            foreach (var e in candidates)
+            {
+                var d = DistToSegment(pt, e.A, e.B);
+                if (d < bd) { bd = d; best = e; }
+            }
+            if (best == null) issues.Add(Issue.Warn("CALHA_BORDA", $"O ponto ({pt.X:0.00}; {pt.Y:0.00}) não está numa borda horizontal (beiral) do telhado: ignorado."));
+            else if (!sel.Contains(best)) sel.Add(best);
+        }
+        return sel;
+    }
+
+    static double DistToSegment(Vec3 p, Vec3 a, Vec3 b)
+    {
+        var ab = b - a; var l2 = ab.LengthSq;
+        var t = l2 < 1e-12 ? 0 : Math.Clamp((p - a).Dot(ab) / l2, 0, 1);
+        return p.DistanceTo(a + ab * t);
+    }
+
+    public static GenResult Generate(RoofModel m, DrainageSettings s, Catalog.Catalog cat, IReadOnlyList<Vec3> points = null)
     {
         var r = new GenResult { Tool = "Drenagem", RoofKey = m.RoofKey };
-        var g = cat.Gutter(s.Gutter);
+        var g0 = cat.Gutter(s.Gutter);
         var dp = cat.Downpipe(s.Downpipe);
-        if (g == null || dp == null) { r.Issues.Add(Issue.Error("DRENAGEM_CATALOGO", "Calha ou condutor não encontrados no catálogo.")); return r; }
+        if (g0 == null || dp == null) { r.Issues.Add(Issue.Error("DRENAGEM_CATALOGO", "Calha ou condutor não encontrados no catálogo.")); return r; }
+        var g = Hydraulics.Customize(g0, s);
         double bottomZ = double.IsNaN(s.DownpipeBottom) ? m.GroundElevation : s.DownpipeBottom;
+        var gMat = MaterialFor(g.Material);
+        var dpMat = MaterialFor(dp.Material);
 
-        var eaves = m.EdgesOf(EdgeType.Beiral).Where(e => (s.Sides & RoofGeometryHelpers.SideOf(m.Plane(e.PlaneIds[0]).Downhill)) != 0).ToList();
+        var eaves = SelectedEdges(m, s, points, r.Issues);
         if (!eaves.Any())
-            r.Issues.Add(Issue.Warn("SEM_CALHA", "Nenhum beiral selecionado para calha.", "Verifique os lados escolhidos ou se o telhado tem beirais."));
+            r.Issues.Add(Issue.Warn("SEM_CALHA", "Nenhuma borda selecionada para calha.", "Clique nas bordas horizontais (beirais) do telhado."));
 
         // contribuição por aresta
         var areaOf = new Dictionary<RoofEdge, double>();
         foreach (var p in m.Planes)
         {
-            var pe = m.EdgesOf(EdgeType.Beiral).Where(e => e.PlaneIds.Contains(p.Id)).ToList();
+            var pe = m.Edges.Where(e => e.Type is EdgeType.Beiral or EdgeType.Borda && e.PlaneIds.Contains(p.Id)).ToList();
             var tot = pe.Sum(e => e.Length);
             if (tot <= 0) continue;
             var A = Hydraulics.ContributionArea(p.ProjectedArea, p.MaxZ - p.MinZ, tot);
             foreach (var e in pe) areaOf[e] = A * e.Length / tot;
         }
 
+        var section = Sections.GutterSection(g, s.Detail);
+        var capFill = Sections.GutterCap(g, s.Detail);
+        var bracketLine = Sections.GutterLine(g, s.Detail);
+        bool brackets = s.ModelSupports && g.Shape is not (GutterShape.Alvenaria or GutterShape.Platibanda);
+
         var runs = BuildRuns(eaves);
-        int runIdx = 0, dpCount = 0, supports = 0;
+        int runIdx = 0, dpCount = 0, supports = 0, caps = 0, elbows = 0;
         double gutterLen = 0, dpLen = 0, guard = 0;
         int tieRods = 0, overflows = 0;
         var dpPositions = new List<Vec3>();
@@ -133,13 +176,14 @@ public static class DrainageGenerator
 
             // posições ao longo do trecho
             var ts = new List<double>();
-            for (int k = 0; k < n; k++) ts.Add(run.Closed ? (k + 0.5) * run.Length / n : (k + 0.5) * run.Length / n);
+            for (int k = 0; k < n; k++) ts.Add((k + 0.5) * run.Length / n);
             var highs = new List<double>();
             if (!run.Closed) highs.Add(0);
             for (int k = 0; k + 1 < n; k++) highs.Add((ts[k] + ts[k + 1]) / 2);
             if (!run.Closed) highs.Add(run.Length);
             else { highs.Add((ts[^1] + ts[0] + run.Length) / 2 % run.Length); }
-            var breaks = ts.Concat(highs).Concat(CornerParams(run)).Select(t => Math.Clamp(t, 0, run.Length)).Distinct().OrderBy(t => t).ToList();
+            var corners = CornerParams(run).Where(t => t > 1e-6 && t < run.Length - 1e-6).ToList();
+            var breaks = ts.Concat(highs).Concat(corners).Select(t => Math.Clamp(t, 0, run.Length)).Distinct().OrderBy(t => t).ToList();
             if (breaks.Count == 0 || breaks[0] > 1e-6) breaks.Insert(0, 0);
             if (breaks[^1] < run.Length - 1e-6) breaks.Add(run.Length);
 
@@ -155,50 +199,156 @@ public static class DrainageGenerator
                 }
                 return zTop - s.SlopePct / 100 * best;
             }
-            // a calha é criada pela ferramenta nativa do Revit (Telhado › Calha) ao longo do beiral
-            var gpts = run.Pts.ToList(); if (run.Closed && gpts.Count > 2) gpts.Add(gpts[0]);
-            r.Gutters.Add(gpts);
-            gutterLen += run.Length;
-            // condutores
+            bool IsCorner(double t) => corners.Any(c => Math.Abs(c - t) < 1e-6) || (run.Closed && (t < 1e-6 || t > run.Length - 1e-6));
+            Vec3 DirAt(double t) { var (a, _) = PointAt(m, run, Math.Max(t - 0.01, 0)); var (b, _) = PointAt(m, run, Math.Min(t + 0.01, run.Length)); return (b - a).Horizontal.Normalize(); }
+            Vec3 DirBefore(double t) { var (a, _) = PointAt(m, run, t - 0.02); var (b, _) = PointAt(m, run, t - 0.005); return (b - a).Horizontal.Normalize(); }
+            Vec3 DirAfter(double t) { var (a, _) = PointAt(m, run, t + 0.005); var (b, _) = PointAt(m, run, t + 0.02); return (b - a).Horizontal.Normalize(); }
+
+            // ---- calha: segmentos retos com caimento, esquadria nos cantos ----
+            var parts = new List<GenElement>();
+            for (int i = 0; i + 1 < breaks.Count; i++)
+            {
+                var ta = breaks[i]; var tb = breaks[i + 1];
+                if (tb - ta < 0.005) continue;
+                var (pa, _) = PointAt(m, run, ta + 1e-7);
+                var (pb, _) = PointAt(m, run, tb - 1e-7);
+                var (_, outM) = PointAt(m, run, (ta + tb) / 2);
+                var A3 = pa.WithZ(ZAt(ta)); var B3 = pb.WithZ(ZAt(tb));
+                // nos cantos o sólido é estendido e aparado pelo plano bissetor (esquadria) na criação da geometria
+                var A0 = A3; var B0 = B3;
+                var cuts = new List<CutPlane>();
+                if (IsCorner(ta))
+                {
+                    var nrm = (DirBefore(ta < 1e-6 ? run.Length : ta) + DirAfter(ta)).Normalize();
+                    if (!nrm.IsZero()) cuts.Add(new CutPlane { Point = A0, Normal = nrm });
+                }
+                if (IsCorner(tb))
+                {
+                    var nrm = (DirBefore(tb) + DirAfter(tb > run.Length - 1e-6 ? 0 : tb)).Normalize();
+                    if (!nrm.IsZero()) cuts.Add(new CutPlane { Point = B0, Normal = -nrm });
+                }
+                var (sa, sb) = OrientForSide(A3, B3, Vec3.UnitZ, outM);
+                var seg = Gen.Bar($"S{i + 1}", Cat.Calha, "Calha", g.Name, sa, sb, Vec3.UnitZ, new List<List<Vec2>> { section }, gMat);
+                seg.Cuts = cuts;
+                parts.Add(seg);
+            }
+            // cabeceiras nas pontas
+            if (!run.Closed)
+                foreach (var t in new[] { 0.0, run.Length })
+                {
+                    var (p, outw) = PointAt(m, run, t);
+                    var d = DirAt(t) * (t < 1e-6 ? -1 : 1); // para fora da calha
+                    var c0 = p.WithZ(ZAt(t)) - d * 0.001; var c1 = c0 + d * Math.Max(g.ThicknessM * 2, 0.002);
+                    var (ca, cb) = OrientForSide(c0, c1, Vec3.UnitZ, outw);
+                    parts.Add(Gen.Bar($"C{t:0}", Cat.Calha, "Cabeceira de calha", "Cabeceira", ca, cb, Vec3.UnitZ, new List<List<Vec2>> { capFill }, gMat));
+                    caps++;
+                }
+            // bocais
             foreach (var t in ts)
             {
                 var (p, outward) = PointAt(m, run, t);
-                var c = (p + outward * (g.WidthM / 2 - 0.03)).WithZ(ZAt(t) - g.DepthM);
-                var bottom = c.WithZ(bottomZ);
-                if (c.Z - bottom.Z < 0.2) { r.Issues.Add(Issue.Warn("CONDUTOR_CURTO", "Condutor com menos de 20 cm: confira a cota de chegada.")); continue; }
-                var el = Gen.Cyl($"COND-{runIdx}-{++dpCount}", Cat.Condutor, "Condutor", dp.Name, bottom, c, dp.DiameterM / 2, MaterialFor(dp.Material));
-                el.Stage = 7; el.Group = runIdx;
-                r.Add(el);
-                dpLen += c.Z - bottom.Z;
-                dpPositions.Add(c);
+                var c = (p + outward * (g.WidthM / 2)).WithZ(ZAt(t) - g.DepthM);
+                parts.Add(Gen.Cyl($"B{dpCount + 1}", Cat.Calha, "Bocal de saída", "Bocal", c - Vec3.UnitZ * 0.07, c + Vec3.UnitZ * 0.01, dp.DiameterM / 2 + 0.004, gMat));
             }
-            // suportes
+            if (parts.Count > 0)
+            {
+                var gel = new GenElement
+                {
+                    Key = $"CALHA-{runIdx}", Category = Cat.Calha, Role = "Calha", Name = $"Calha {runIdx} · {g.Name} · {run.Length:0.00} m", Kind = ShapeKind.Composite,
+                    Parts = parts, MaterialName = gMat, Start = run.Pts[0], End = run.Pts[^1], LengthM = run.Length, Stage = 7, Group = runIdx, Color = g.Color
+                };
+                gel.Data["Calha"] = g.Name;
+                gel.Data["Desenvolvimento"] = $"{Sections.Developed(g) * 100:0} cm";
+                gel.Data["Capacidade"] = $"{cap:0} L/min";
+                r.Add(gel);
+            }
+            gutterLen += run.Length;
+
+            // ---- condutores ----
+            foreach (var t in ts)
+            {
+                var (p, outward) = PointAt(m, run, t);
+                var top = (p + outward * (g.WidthM / 2)).WithZ(ZAt(t) - g.DepthM - 0.07);
+                if (top.Z - bottomZ < 0.2) { r.Issues.Add(Issue.Warn("CONDUTOR_CURTO", "Condutor com menos de 20 cm: confira a cota de chegada.")); continue; }
+                var path = new List<Vec3> { top };
+                var inward = -outward.Horizontal.Normalize();
+                var wall = WallDistance(m, top, inward, s.Overhang, g.WidthM) - dp.DiameterM / 2 - 0.03;
+                if (s.DownpipeToWall && wall > 0.08 && top.Z - wall - 0.25 > bottomZ)
+                {
+                    var p1 = top - Vec3.UnitZ * 0.10;
+                    var p2 = p1 + inward * wall - Vec3.UnitZ * wall;
+                    path.Add(p1); path.Add(p2);
+                    elbows += 2;
+                }
+                path.Add(path[^1].WithZ(bottomZ));
+                var dparts = new List<GenElement>();
+                for (int i = 0; i + 1 < path.Count; i++)
+                    dparts.Add(Gen.Cyl($"D{i + 1}", Cat.Condutor, "Condutor", dp.Name, path[i + 1], path[i], dp.DiameterM / 2, dpMat));
+                // braçadeiras a cada 2 m no trecho vertical junto à parede
+                var vTop = path[^2]; var vLen = vTop.Z - bottomZ;
+                int nb = Math.Max(1, (int)Math.Ceiling(vLen / 2.0));
+                for (int i = 0; i < nb; i++)
+                {
+                    var z = bottomZ + 0.4 + i * Math.Max((vLen - 0.6) / Math.Max(nb - 1, 1), 0);
+                    var c = vTop.WithZ(Math.Min(z, vTop.Z - 0.1));
+                    dparts.Add(Gen.Cyl($"A{i + 1}", Cat.Condutor, "Braçadeira", "Braçadeira", c - Vec3.UnitZ * 0.015, c + Vec3.UnitZ * 0.015, dp.DiameterM / 2 + 0.004, "Roofix Aço galvanizado"));
+                }
+                var len = 0.0;
+                for (int i = 0; i + 1 < path.Count; i++) len += path[i].DistanceTo(path[i + 1]);
+                var el = new GenElement
+                {
+                    Key = $"COND-{runIdx}-{++dpCount}", Category = Cat.Condutor, Role = "Condutor", Name = $"{dp.Name} · {len:0.00} m", Kind = ShapeKind.Composite,
+                    Parts = dparts, MaterialName = dpMat, Start = path[^1], End = path[0], LengthM = len, Stage = 7, Group = runIdx
+                };
+                r.Add(el);
+                dpLen += len;
+                dpPositions.Add(top);
+            }
+            // ---- suportes ----
             int ns = (int)Math.Ceiling(run.Length / s.SupportSpacing) + (run.Closed ? 0 : 1);
-            supports += ns;
-            if (s.ModelSupports)
+            supports += g.Shape is GutterShape.Alvenaria ? 0 : ns;
+            if (brackets)
+            {
+                var sparts = new List<GenElement>();
+                var bsec = Sections.Thicken(bracketLine, 0.003, -1);
                 for (int k = 0; k < ns; k++)
                 {
-                    var t = Math.Min(run.Length, k * run.Length / Math.Max(ns - (run.Closed ? 0 : 1), 1));
+                    var t = Math.Clamp(Math.Min(run.Length, k * run.Length / Math.Max(ns - (run.Closed ? 0 : 1), 1)), 0.08, Math.Max(run.Length - 0.08, 0.08));
                     var (p, outward) = PointAt(m, run, t);
-                    var c = (p + outward * (g.WidthM / 2 - 0.03)).WithZ(ZAt(t) - g.DepthM - 0.002);
-                    var el = Gen.Box($"CALHA-SUP-{runIdx}-{k}", Cat.Calha, "Suporte de calha", "Suporte de calha", c, outward, Vec3.UnitZ,
-                        g.WidthM + 0.06, 0.004, 0.025, "Roofix Aço galvanizado");
-                    el.Stage = 7;
-                    r.Add(el);
+                    var d = DirAt(t);
+                    var c = p.WithZ(ZAt(t) - g.ThicknessM);
+                    var (ba, bb) = OrientForSide(c - d * 0.0125, c + d * 0.0125, Vec3.UnitZ, outward);
+                    sparts.Add(Gen.Bar($"U{k + 1}", Cat.Calha, "Suporte de calha", "Suporte", ba, bb, Vec3.UnitZ, new List<List<Vec2>> { bsec }, "Roofix Aço galvanizado"));
                 }
+                if (sparts.Count > 0)
+                    r.Add(new GenElement
+                    {
+                        Key = $"CALHA-SUP-{runIdx}", Category = Cat.Calha, Role = "Suporte de calha", Name = $"Suportes da calha {runIdx} ({sparts.Count} un)",
+                        Kind = ShapeKind.Composite, Parts = sparts, MaterialName = "Roofix Aço galvanizado", Start = run.Pts[0], End = run.Pts[^1], Stage = 7, Group = runIdx
+                    });
+            }
             if (s.GutterGuard) guard += run.Length;
-            if (g.WidthM >= s.TieRodMinWidth) tieRods += (int)Math.Ceiling(run.Length / 1.0);
-            if (s.Overflow && g.Shape == GutterShape.Caixa) overflows++;
+            if (g.WidthM >= s.TieRodMinWidth && g.Shape != GutterShape.Alvenaria) tieRods += (int)Math.Ceiling(run.Length / 1.0);
+            if (s.Overflow && g.Shape is GutterShape.Platibanda or GutterShape.Alvenaria) overflows++;
         }
 
-        r.Item("Calhas", g.Name, "m", gutterLen * 1.05, g.Name, "Calha");
+        var dev = Sections.Developed(g);
+        r.Item("Calhas", g.Name, "m", gutterLen * 1.05, g0.Name, "Calha");
+        if (g.Shape != GutterShape.Alvenaria) r.Item("Calhas", $"Chapa da calha (desenvolvimento {dev * 100:0} cm)", "m²", gutterLen * 1.05 * dev);
+        else
+        {
+            r.Item("Calhas", "Concreto da calha", "m³", gutterLen * ((g.WidthM + 2 * g.ThicknessM) * (g.DepthM + g.ThicknessM) - g.WidthM * g.DepthM));
+            r.Item("Calhas", "Impermeabilização da calha", "m²", gutterLen * (g.WidthM + 2 * g.DepthM) * 1.15, "Manta asfáltica 4mm", "Impermeabilização");
+        }
         r.Item("Calhas", "Suporte de calha", "un", supports);
+        r.Item("Calhas", "Cabeceira de calha", "un", caps);
         r.Item("Calhas", "Tela de proteção de calha", "m", guard);
         r.Item("Calhas", "Tirante de calha", "un", tieRods);
         r.Item("Calhas", "Extravasor", "un", overflows);
         r.Item("Condutores", dp.Name, "m", dpLen * 1.05, dp.Name, "Condutor");
         r.Item("Condutores", "Bocal de saída", "un", dpCount);
-        r.Item("Condutores", "Curva de condutor", "un", dpCount * 2);
+        r.Item("Condutores", "Curva 45° de condutor", "un", elbows);
+        r.Item("Condutores", "Curva de saída (pé do condutor)", "un", dpCount);
         r.Item("Condutores", "Braçadeira de condutor", "un", dpPositions.Sum(p => Math.Ceiling((p.Z - bottomZ) / 2.0) + 1));
 
         // rufos e acabamentos
@@ -229,6 +379,7 @@ public static class DrainageGenerator
         }
         if (s.DripEdge) r.Item("Acabamentos", "Pingadeira", "m", m.LengthOf(EdgeType.Beiral) * 1.05, "Pingadeira", "Rufo");
 
+        r.Summary["Calha"] = g.Name;
         r.Summary["Calhas"] = $"{gutterLen:0.00} m ({runs.Count} trecho(s))";
         r.Summary["Condutores"] = $"{dpCount} un · {dpLen:0.0} m";
         r.Summary["Capacidade da calha"] = $"{Hydraulics.GutterCapacity(g, s.SlopePct):0} L/min";
@@ -247,8 +398,30 @@ public static class DrainageGenerator
     {
         "PVC" => "Roofix PVC",
         "Alumínio" => "Roofix Alumínio",
+        "Cobre" => "Roofix Cobre",
+        "Concreto" => "Roofix Concreto",
         _ => "Roofix Aço galvanizado"
     };
+
+    /// <summary>Distância horizontal do bocal até a face da parede mais próxima (apoios lidos do Revit) ou, sem apoios, beiral + meia calha.</summary>
+    static double WallDistance(RoofModel m, Vec3 from, Vec3 inward, double overhang, double gutterWidth)
+    {
+        double best = double.MaxValue;
+        var o = from.XY; var d = inward.XY.Normalize();
+        foreach (var sp in m.Supports)
+        {
+            var a = sp.A; var b = sp.B;
+            var e = b - a;
+            var den = d.Cross(e);
+            if (Math.Abs(den) < 1e-9) continue;
+            var t = (a - o).Cross(e) / den;
+            var u = (a - o).Cross(d) / den;
+            if (t <= 0 || u < -0.01 || u > 1.01) continue;
+            best = Math.Min(best, t - sp.Width / 2);
+        }
+        if (best < double.MaxValue && best < 3) return best;
+        return Math.Max(overhang, 0) + gutterWidth / 2;
+    }
 
     /// <summary>Ordena A/B para que Side (eixo × Up) aponte para fora.</summary>
     static (Vec3, Vec3) OrientForSide(Vec3 a, Vec3 b, Vec3 up, Vec3 outward)

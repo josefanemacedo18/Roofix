@@ -1,20 +1,19 @@
 using Roofix.Core.Catalog;
 using Roofix.Core.Covering;
 using Roofix.Core.Drainage;
-using Roofix.Core.Equipment;
 using Roofix.Core.FlatRoof;
 using Roofix.Core.Generation;
 using Roofix.Core.Geometry;
 using Roofix.Core.Model;
 using Roofix.Core.Openings;
-using Roofix.Core.Safety;
 using Roofix.Core.Settings;
 using Roofix.Core.Special;
 using Roofix.Core.Structure;
 
 namespace Roofix.Core.Engine;
 
-public enum InputKind { Nenhuma, Pontos, Ponto, Caminho }
+/// <summary>Entrada pedida ao usuário. Aguas/Bordas: cliques nas faces/bordas do telhado (nenhum clique = todas).</summary>
+public enum InputKind { Nenhuma, Pontos, Ponto, Caminho, Aguas, Bordas }
 
 /// <summary>Descrição de uma ferramenta de geração (para faixa de opções, painel e assistente).</summary>
 public sealed class ToolInfo
@@ -44,50 +43,29 @@ public sealed class ToolInput
 
 public static class Tools
 {
-    public const string Estrutura = "Estrutura", Cobertura = "Cobertura", Drenagem = "Drenagem", Laje = "Laje", Platibanda = "Platibanda",
-        Lanternim = "Lanternim", Ventilacao = "Ventilação",
-        LinhaDeVida = "Linha de vida", Ancoragens = "Pontos de ancoragem", GuardaCorpo = "Guarda-corpo", Escada = "Escada marinheiro",
-        Alcapao = "Alçapão", Passarela = "Passarela", Fotovoltaico = "Fotovoltaico", CaixaDagua = "Caixa d'água", ArCondicionado = "Ar-condicionado",
-        Mastro = "Mastro", Spda = "SPDA", TelhadoVerde = "Telhado verde", Invertida = "Cobertura invertida";
+    public const string Cobertura = "Cobertura", Cumeeira = "Cumeeira", Estrutura = "Estrutura", Drenagem = "Drenagem", Laje = "Laje",
+        Platibanda = "Platibanda", Lanternim = "Lanternim", Ventilacao = "Ventilação", TelhadoVerde = "Telhado verde", Invertida = "Cobertura invertida";
 
     public static readonly IReadOnlyList<ToolInfo> All = new List<ToolInfo>
     {
-        new() { Id = Estrutura, Label = "Estrutura", Panel = "Estrutura", SettingsName = nameof(CoverTemplate.Framing), ForFlat = false,
-            Description = "Tesouras, terças, caibros, ripas, contraventamento e ligações em madeira, aço leve ou aço laminado, com verificação." },
-        new() { Id = Cobertura, Label = "Telhamento", Panel = "Cobertura", SettingsName = nameof(CoverTemplate.Covering), ForFlat = false,
-            Description = "Contagem de telhas e peças especiais, cumeeiras e espigões, subcobertura, isolantes e arremate de aberturas existentes. A telha em si é o telhado nativo do Revit." },
-        new() { Id = Drenagem, Label = "Calhas e rufos", Panel = "Cobertura", SettingsName = nameof(CoverTemplate.Drainage), ForFlat = false,
-            Description = "Dimensiona calhas e condutores (NBR 10844), cria a calha nativa do Revit nos beirais, condutores, suportes e rufos." },
+        new() { Id = Cobertura, Label = "Telhas", Panel = "Telhado", SettingsName = nameof(CoverTemplate.Covering), ForFlat = false, Input = InputKind.Aguas, SingleLot = false,
+            Prompt = "Clique nas águas que recebem telha (ESC sem clicar = todas as águas).",
+            Description = "Telhas do catálogo nas águas escolhidas: em 3D (fiadas com o perfil real da telha, sobreposição e recortes) ou como textura aplicada à face. Inclinação mínima e quantitativos conforme o fabricante." },
+        new() { Id = Cumeeira, Label = "Cumeeira", Panel = "Telhado", SettingsName = nameof(CoverTemplate.Ridge), ForFlat = false,
+            Description = "Peças de cumeeira e espigão em 3D, com o perfil adequado à telha, sobreposição, arremates de ponta e emboço opcional." },
+        new() { Id = Estrutura, Label = "Madeiramento / ferragem", Panel = "Estrutura", SettingsName = nameof(CoverTemplate.Framing), ForFlat = false,
+            Description = "Escolha as peças (tesouras, terças, caibros, ripas, cumeeira, espigões, frechais, contraventamento). Cada peça é dimensionada (NBR 7190 / NBR 8800 / NBR 14762), recebe marca própria e vira uma família do Revit." },
+        new() { Id = Drenagem, Label = "Calhas", Panel = "Calhas", SettingsName = nameof(CoverTemplate.Drainage), ForFlat = false, Input = InputKind.Bordas, SingleLot = false,
+            Prompt = "Clique nas bordas do telhado que recebem calha (ESC sem clicar = todos os beirais).",
+            Description = "Calhas paramétricas (meia-cana, retangular, moldura, platibanda, alvenaria…) em 3D com caimento, cabeceiras, bocais, suportes e condutores, dimensionadas pela NBR 10844." },
         new() { Id = Laje, Label = "Laje impermeabilizada", Panel = "Laje", SettingsName = nameof(CoverTemplate.FlatRoof), ForSloped = false,
             Description = "Caimento, ralos, regularização e juntas; acrescenta impermeabilização e proteção às camadas do tipo da laje." },
         new() { Id = Platibanda, Label = "Platibanda", Panel = "Laje", SettingsName = nameof(CoverTemplate.Parapet),
             Description = "Paredes de platibanda no contorno, rufo de topo e contrarrufo." },
-        new() { Id = Lanternim, Label = "Lanternim", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Lantern), ForFlat = false,
+        new() { Id = Lanternim, Label = "Lanternim", Panel = "Telhado", SettingsName = nameof(CoverTemplate.Lantern), ForFlat = false,
             Description = "Lanternim sobre a cumeeira principal com venezianas e chapéu." },
-        new() { Id = Ventilacao, Label = "Ventilação", Panel = "Aberturas", SettingsName = nameof(CoverTemplate.Ventilation), ForFlat = false,
+        new() { Id = Ventilacao, Label = "Ventilação", Panel = "Telhado", SettingsName = nameof(CoverTemplate.Ventilation), ForFlat = false,
             Description = "Dimensiona a ventilação do ático (telhas de ventilação e grelhas de beiral)." },
-        new() { Id = LinhaDeVida, Label = "Linha de vida", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety),
-            Description = "Linha de vida na cumeeira com postes, cabo, absorvedor e tensionador." },
-        new() { Id = Ancoragens, Label = "Ancoragens", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Pontos, SingleLot = false,
-            Prompt = "Clique nos pontos de ancoragem (ESC para terminar).", Description = "Pontos de ancoragem individuais." },
-        new() { Id = GuardaCorpo, Label = "Guarda-corpo", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety),
-            Description = "Guarda-corpo nativo do Revit ao longo das bordas escolhidas (NR-18)." },
-        new() { Id = Escada, Label = "Escada marinheiro", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Ponto, SingleLot = false,
-            Prompt = "Clique perto da borda onde a escada chega.", Description = "Escada marinheiro com gaiola automática." },
-        new() { Id = Alcapao, Label = "Alçapão", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Ponto, SingleLot = false,
-            Prompt = "Clique no ponto do alçapão.", Description = "Alçapão de acesso com moldura e recorte." },
-        new() { Id = Passarela, Label = "Passarela", Panel = "Segurança", SettingsName = nameof(CoverTemplate.Safety), Input = InputKind.Caminho, SingleLot = false,
-            Prompt = "Clique os pontos do trajeto da passarela (ESC para terminar).", Description = "Passarela de circulação sobre a cobertura." },
-        new() { Id = Fotovoltaico, Label = "Fotovoltaico", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Pv),
-            Description = "Distribui módulos nas águas bem orientadas, calcula kWp, geração e carga." },
-        new() { Id = CaixaDagua, Label = "Caixa d'água", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Equipment), Input = InputKind.Ponto, SingleLot = false,
-            Prompt = "Clique o ponto da caixa d'água (em planta, sobre a laje/forro).", Description = "Caixa d'água com base, verificação de altura livre e apoio." },
-        new() { Id = ArCondicionado, Label = "Ar-condicionado", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Equipment), Input = InputKind.Ponto, SingleLot = false,
-            Prompt = "Clique o ponto da condensadora.", Description = "Condensadora sobre base nivelada." },
-        new() { Id = Mastro, Label = "Mastro/antena", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Equipment), Input = InputKind.Ponto, SingleLot = false,
-            Prompt = "Clique o ponto do mastro.", Description = "Mastro com estais." },
-        new() { Id = Spda, Label = "SPDA", Panel = "Equipamentos", SettingsName = nameof(CoverTemplate.Spda),
-            Description = "Captação em malha, terminais aéreos, descidas e aterramento (NBR 5419)." },
         new() { Id = TelhadoVerde, Label = "Telhado verde", Panel = "Laje", SettingsName = nameof(CoverTemplate.GreenRoof),
             Description = "Acrescenta as camadas de telhado verde ao tipo da laje/telhado e verifica a carga saturada." },
         new() { Id = Invertida, Label = "Cobertura invertida", Panel = "Laje", SettingsName = nameof(CoverTemplate.InvertedRoof), ForSloped = false,
@@ -152,24 +130,13 @@ public static class RoofixEngine
             r = info.Id switch
             {
                 Tools.Estrutura => FramingGenerator.Generate(m, t.Framing, cat),
-                Tools.Cobertura => CoveringGenerator.Generate(m, t.Covering, cat),
-                Tools.Drenagem => DrainageGenerator.Generate(m, t.Drainage, cat),
+                Tools.Cobertura => CoveringGenerator.Generate(m, t.Covering, cat, input.Points),
+                Tools.Cumeeira => RidgeGenerator.Generate(m, t.Ridge, t.Covering, cat),
+                Tools.Drenagem => DrainageGenerator.Generate(m, t.Drainage, cat, input.Points),
                 Tools.Laje => FlatRoofGenerator.Generate(m, t.FlatRoof, cat),
                 Tools.Platibanda => ParapetGenerator.Generate(m, t.Parapet),
                 Tools.Lanternim => OpeningsGenerator.Lantern(m, t.Lantern),
                 Tools.Ventilacao => OpeningsGenerator.Ventilation(m, t.Ventilation),
-                Tools.LinhaDeVida => SafetyGenerator.Lifeline(m, t.Safety),
-                Tools.Ancoragens => SafetyGenerator.Anchors(m, t.Safety, input.Points),
-                Tools.GuardaCorpo => SafetyGenerator.Guardrail(m, t.Safety),
-                Tools.Escada => SafetyGenerator.Ladder(m, t.Safety, input.Points[0]),
-                Tools.Alcapao => SafetyGenerator.Hatch(m, t.Safety, input.Points[0]),
-                Tools.Passarela => SafetyGenerator.Walkway(m, t.Safety, input.Points),
-                Tools.Fotovoltaico => EquipmentGenerator.Photovoltaic(m, t.Pv, cat, input.Planes),
-                Tools.CaixaDagua => EquipmentGenerator.WaterTank(m, t.Equipment, cat, input.Points[0],
-                    double.IsNaN(input.BaseZ) ? Math.Max(m.LevelElevation, input.Points[0].Z) : input.BaseZ, input.SupportLines),
-                Tools.ArCondicionado => EquipmentGenerator.AirConditioner(m, t.Equipment, input.Points[0], input.SupportLines),
-                Tools.Mastro => EquipmentGenerator.Mast(m, t.Equipment, input.Points[0]),
-                Tools.Spda => EquipmentGenerator.Spda(m, t.Spda),
                 Tools.TelhadoVerde => SpecialRoofGenerator.GreenRoof(m, t.GreenRoof, cat),
                 Tools.Invertida => SpecialRoofGenerator.InvertedRoof(m, t.InvertedRoof, cat),
                 _ => new GenResult { Tool = info.Id }
@@ -186,15 +153,18 @@ public static class RoofixEngine
         return r;
     }
 
+    /// <summary>Ordem de dependência: aberturas e cargas antes da estrutura; estrutura antes das telhas; telhas antes da cumeeira e das calhas.</summary>
+    public static readonly string[] Order = { Tools.Lanternim, Tools.TelhadoVerde, Tools.Invertida, Tools.Estrutura, Tools.Cobertura, Tools.Cumeeira,
+        Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao };
+
     /// <summary>Lista padrão de ferramentas para "Gerar tudo" conforme o tipo de telhado.</summary>
     public static List<string> DefaultSet(RoofModel m)
     {
         var l = new List<string>();
         bool sloped = m.Planes.Any(p => !p.IsFlat);
         bool flat = m.Planes.Any(p => p.IsFlat);
-        if (sloped) { l.Add(Tools.Estrutura); l.Add(Tools.Cobertura); l.Add(Tools.Drenagem); l.Add(Tools.Ventilacao); }
+        if (sloped) { l.Add(Tools.Estrutura); l.Add(Tools.Cobertura); l.Add(Tools.Cumeeira); l.Add(Tools.Drenagem); }
         if (flat) l.Add(Tools.Laje);
-        if (m.MaxZ - m.GroundElevation > 2.0) l.Add(sloped ? Tools.LinhaDeVida : Tools.GuardaCorpo);
         return l;
     }
 
@@ -206,9 +176,7 @@ public static class RoofixEngine
         IEnumerable<GenResult> existing = null, IProgress<(int, string)> progress = null, CancellationToken ct = default)
     {
         var ids = toolIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var order = new[] { Tools.Lanternim, Tools.Alcapao, Tools.Fotovoltaico, Tools.TelhadoVerde, Tools.Invertida,
-            Tools.Estrutura, Tools.Cobertura, Tools.Drenagem, Tools.Laje, Tools.Platibanda, Tools.Ventilacao, Tools.LinhaDeVida, Tools.Ancoragens,
-            Tools.GuardaCorpo, Tools.Escada, Tools.Passarela, Tools.CaixaDagua, Tools.ArCondicionado, Tools.Mastro, Tools.Spda };
+        var order = Order;
         ids = ids.OrderBy(i => { var k = Array.IndexOf(order, Tools.Get(i)?.Id ?? i); return k < 0 ? 99 : k; }).ToList();
         var prev = (existing ?? Enumerable.Empty<GenResult>()).ToList();
         var res = new List<GenResult>();
@@ -231,5 +199,46 @@ public static class RoofixEngine
         }
         progress?.Report((100, "Concluído"));
         return res;
+    }
+
+    /// <summary>
+    /// Seleção que sobra para um lote de águas/bordas quando um lote novo da mesma ferramenta passa a cobrir parte dela
+    /// (ex.: telha 3D em duas águas e depois outra telha em uma delas). Pontos vazios em um lote significam "todas".
+    /// </summary>
+    /// <returns>Changed = a seleção antiga perdeu itens; Empty = não sobrou nada (o lote antigo deve ser excluído); Points = nova seleção explícita.</returns>
+    public static (bool Changed, bool Empty, List<Vec3> Points) Remaining(string toolId, RoofModel m, CoverTemplate oldT, IReadOnlyList<Vec3> oldPts, IReadOnlyList<Vec3> newPts, CoverTemplate newT)
+    {
+        switch (toolId)
+        {
+            case Tools.Cobertura:
+            {
+                var olds = CoveringGenerator.SelectedPlanes(m, oldPts);
+                var news = CoveringGenerator.SelectedPlanes(m, newPts).Select(p => p.Id).ToHashSet();
+                var rest = olds.Where(p => !news.Contains(p.Id)).ToList();
+                if (rest.Count == olds.Count) return (false, false, oldPts?.ToList() ?? new());
+                if (rest.Count == 0) return (true, true, new());
+                return (true, false, rest.Select(PointOn).ToList());
+            }
+            case Tools.Drenagem:
+            {
+                var ignore = new List<Issue>();
+                var olds = DrainageGenerator.SelectedEdges(m, oldT.Drainage, oldPts, ignore);
+                var news = DrainageGenerator.SelectedEdges(m, newT.Drainage, newPts, ignore).ToHashSet();
+                var rest = olds.Where(e => !news.Contains(e)).ToList();
+                if (rest.Count == olds.Count) return (false, false, oldPts?.ToList() ?? new());
+                if (rest.Count == 0) return (true, true, new());
+                return (true, false, rest.Select(e => (e.A + e.B) * 0.5).ToList());
+            }
+            default: return (false, false, oldPts?.ToList() ?? new());
+        }
+    }
+
+    /// <summary>Ponto sobre a água (dentro do contorno), usado para registrar a seleção.</summary>
+    public static Vec3 PointOn(RoofPlane p)
+    {
+        var poly = p.Local;
+        var c = Poly2.Centroid(poly);
+        if (!Poly2.Contains(poly, c, 0) || Poly2.DistanceToBoundary(poly, c) < 0.05) c = Poly2.NearestInside(poly, c, 0.2);
+        return p.Frame.ToWorld(c, 0);
     }
 }

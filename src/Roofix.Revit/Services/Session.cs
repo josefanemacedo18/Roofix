@@ -113,6 +113,61 @@ public static class Picker
         return new List<Element> { doc.GetElement(one) };
     }
 
+    sealed class OnlyElement : ISelectionFilter
+    {
+        readonly ElementId _id;
+        public OnlyElement(ElementId id) => _id = id;
+        public bool AllowElement(Element e) => e != null && e.Id == _id;
+        public bool AllowReference(Reference r, XYZ p) => r != null && r.ElementId == _id;
+    }
+
+    /// <summary>
+    /// Clique nas faces (águas) ou bordas do telhado; cada clique vira um ponto sobre ela. ESC termina.
+    /// Lista vazia (ESC sem clicar) significa "todas".
+    /// </summary>
+    public static List<Vec3> OnRoof(UIDocument uidoc, Element roof, bool edges, string prompt)
+    {
+        var l = new List<Vec3>();
+        var doc = uidoc.Document;
+        var filter = new OnlyElement(roof.Id);
+        var picked = new List<Reference>();
+        while (true)
+        {
+            try
+            {
+                var r = uidoc.Selection.PickObject(edges ? ObjectType.Edge : ObjectType.Face, filter,
+                    $"Roofix: {prompt} ({l.Count} {(edges ? "borda(s)" : "água(s)")}; ESC termina)");
+                if (r == null) continue;
+                var p = r.GlobalPoint;
+                var geo = roof.GetGeometryObjectFromReference(r);
+                if (edges && geo is Edge ed)
+                {
+                    try
+                    {
+                        // ponto médio da borda (regenera igual mesmo se o clique foi perto da ponta)
+                        p = ed.Evaluate(0.5);
+                    }
+                    catch { }
+                }
+                else if (p == null && geo is Face f)
+                {
+                    var bb = f.GetBoundingBox();
+                    p = f.Evaluate((bb.Min + bb.Max) / 2);
+                }
+                if (p == null) continue;
+                // águas em instâncias: o ponto da geometria precisa da transformação da instância
+                if (r.GlobalPoint == null && roof is FamilyInstance fi) p = fi.GetTransform().OfPoint(p);
+                var v = Conv.V(p);
+                if (!l.Any(x => x.DistanceTo(v) < 0.01)) l.Add(v);
+                picked.Add(r);
+                try { uidoc.Selection.SetReferences(picked); } catch { }
+            }
+            catch (Autodesk.Revit.Exceptions.OperationCanceledException) { break; }
+        }
+        try { uidoc.Selection.SetElementIds(new List<ElementId> { roof.Id }); } catch { }
+        return l;
+    }
+
     /// <summary>Pontos sobre elementos (funciona em vistas 3D e plantas). ESC termina.</summary>
     public static List<Vec3> Points(UIDocument uidoc, string prompt, bool single)
     {

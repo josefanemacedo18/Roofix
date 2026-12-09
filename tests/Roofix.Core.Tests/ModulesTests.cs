@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using Roofix.Core.Catalog;
 using Roofix.Core.Engine;
-using Roofix.Core.Equipment;
 using Roofix.Core.Export;
 using Roofix.Core.Generation;
 using Roofix.Core.Geometry;
@@ -49,6 +48,21 @@ public class ModulesTests
                 case ShapeKind.Slab:
                     Assert.True(e.Polygon.Count >= 3 && e.Thickness > 0, $"{e.Key} laje inválida");
                     break;
+                case ShapeKind.Composite:
+                    Assert.True(e.Parts.Count > 0, $"{e.Key} composto vazio");
+                    foreach (var part in e.Parts)
+                    {
+                        Assert.NotEqual(ShapeKind.Composite, part.Kind);
+                        if (part.Kind == ShapeKind.Member)
+                        {
+                            Assert.True(part.Start.DistanceTo(part.End) > 1e-4, $"{e.Key}/{part.Key} comprimento nulo");
+                            Assert.True(part.CustomProfile != null && part.CustomProfile.Count > 0 && part.CustomProfile[0].Count >= 3, $"{e.Key}/{part.Key} sem seção");
+                            foreach (var v in part.CustomProfile[0]) Assert.False(double.IsNaN(v.X) || double.IsNaN(v.Y), $"{e.Key}/{part.Key} seção NaN");
+                        }
+                        foreach (var v in new[] { part.Start, part.End })
+                            Assert.False(double.IsNaN(v.X) || double.IsNaN(v.Y) || double.IsNaN(v.Z), $"{e.Key}/{part.Key} NaN");
+                    }
+                    break;
             }
             foreach (var v in new[] { e.Start, e.End, e.Center })
                 Assert.False(double.IsNaN(v.X) || double.IsNaN(v.Y) || double.IsNaN(v.Z), $"{e.Key} NaN");
@@ -61,15 +75,24 @@ public class ModulesTests
         var m = RoofSamples.Analyze(RoofSamples.Gable());
         var t = new CoverTemplate();
         var ids = RoofixEngine.DefaultSet(m);
-        ids.Add(Tools.Spda); ids.Add(Tools.Fotovoltaico); ids.Add(Tools.Lanternim);
+        ids.Add(Tools.Lanternim);
         var res = RoofixEngine.RunSet(m, t, Cat, ids);
         foreach (var r in res) { Dump(r); AssertGeometryValid(r); }
         Assert.DoesNotContain(res.SelectMany(r => r.Issues), i => i.Code == "FALHA_INTERNA");
         Assert.Contains(res, r => r.Tool == Tools.Estrutura && r.Elements.Count > 50);
         Assert.Contains(res, r => r.Tool == Tools.Cobertura && r.Items.Count > 3);
-        Assert.Contains(res, r => r.Tool == Tools.Drenagem && r.Elements.Any(e => e.Role == "Condutor"));
-        // carga do fotovoltaico entrou na estrutura (gerada depois)
-        Assert.True(t.Framing.ExtraLoadByPlane.Count > 0);
+        // telhas 3D: um elemento composto por água, com as fiadas como partes
+        var cov = res.Single(r => r.Tool == Tools.Cobertura);
+        Assert.Equal(m.Planes.Count(p => !p.IsFlat), cov.Elements.Count(e => e.Role == "Telhas" && e.Kind == ShapeKind.Composite));
+        Assert.All(cov.Elements.Where(e => e.Role == "Telhas"), e => Assert.True(e.Parts.Count > 5));
+        // cumeeira em peças
+        var rid = res.Single(r => r.Tool == Tools.Cumeeira);
+        Assert.NotEmpty(rid.Elements);
+        Assert.True(rid.Elements[0].Parts.Count > 5);
+        // calha 3D e condutores
+        var dr = res.Single(r => r.Tool == Tools.Drenagem);
+        Assert.Contains(dr.Elements, e => e.Role == "Calha" && e.Kind == ShapeKind.Composite);
+        Assert.Contains(dr.Elements, e => e.Role == "Condutor");
 
         var tk = QuantityEngine.Build(res.SelectMany(r => r.Elements), res.SelectMany(r => r.Items), Cat, t.General, m.TotalArea);
         foreach (var kv in tk.Summary) _out.WriteLine($"{kv.Key}: {kv.Value}");
@@ -91,61 +114,128 @@ public class ModulesTests
     {
         var m = RoofSamples.Analyze(RoofSamples.Flat());
         var t = new CoverTemplate();
-        var res = RoofixEngine.RunSet(m, t, Cat, new[] { Tools.Laje, Tools.Platibanda, Tools.GuardaCorpo, Tools.TelhadoVerde, Tools.Invertida, Tools.Fotovoltaico, Tools.Spda });
+        var res = RoofixEngine.RunSet(m, t, Cat, new[] { Tools.Laje, Tools.Platibanda, Tools.TelhadoVerde, Tools.Invertida });
         foreach (var r in res) { Dump(r); AssertGeometryValid(r); }
         Assert.DoesNotContain(res.SelectMany(r => r.Issues), i => i.Code == "FALHA_INTERNA");
         Assert.Contains(res, r => r.Tool == Tools.Platibanda && r.Walls.Count == 4);
-        Assert.Contains(res, r => r.Tool == Tools.Fotovoltaico && r.Elements.Count > 5);
         Assert.Contains(res, r => r.Tool == Tools.TelhadoVerde && r.ExtraLoads.Values.All(q => q > 1.0));
     }
 
     [Fact]
-    public void Point_tools_work_on_hip_roof()
+    public void Selected_waters_and_edges_limit_generation()
     {
         var m = RoofSamples.Analyze(RoofSamples.Hip());
         var t = new CoverTemplate();
-        var pts = new List<Vec3> { new(5, 2, 0) };
-        foreach (var id in new[] { Tools.Ancoragens, Tools.Escada, Tools.Alcapao, Tools.ArCondicionado, Tools.Mastro, Tools.CaixaDagua })
-        {
-            var r = RoofixEngine.Run(id, m, t, Cat, new ToolInput { Points = pts, BaseZ = 2.6 });
-            Dump(r); AssertGeometryValid(r);
-            Assert.DoesNotContain(r.Issues, i => i.Code == "FALHA_INTERNA");
-            Assert.NotEmpty(r.Elements);
-        }
-        var walk = RoofixEngine.Run(Tools.Passarela, m, t, Cat, new ToolInput { Points = new() { new(2, 1.5, 0), new(8, 1.5, 0) } });
-        Assert.NotEmpty(walk.Elements);
-        var missing = RoofixEngine.Run(Tools.Ancoragens, m, t, Cat, new ToolInput());
-        Assert.Contains(missing.Issues, i => i.Code == "SEM_PONTOS");
-    }
-
-    [Fact]
-    public void Existing_openings_are_contoured_and_flashed()
-    {
-        // claraboia/abertura nativa do Revit chega como furo na face do telhado
-        var m = RoofSamples.Analyze(RoofSamples.Gable());
-        var p = m.Planes[0];
+        var p = m.Planes.First(x => !x.IsFlat);
         var c = Poly2.Centroid(p.Local);
-        var hole = new List<Vec2> { c + new Vec2(-0.5, -0.5), c + new Vec2(0.5, -0.5), c + new Vec2(0.5, 0.5), c + new Vec2(-0.5, 0.5) };
-        m.Openings.Add(new PlaneOpening { PlaneId = p.Id, LocalPolygon = hole, Kind = "Abertura existente", AddTrimmers = true });
-        var res = RoofixEngine.RunSet(m, new CoverTemplate(), Cat, new[] { Tools.Estrutura, Tools.Cobertura });
-        Assert.DoesNotContain(res.SelectMany(r => r.Issues), i => i.Code == "FALHA_INTERNA");
-        Assert.Contains(res[1].Items, i => i.Item == "Rufo de passagem" && i.Qty >= 4);
+        var pick = p.Frame.ToWorld(c, 0);
+        var cov = RoofixEngine.Run(Tools.Cobertura, m, t, Cat, new ToolInput { Points = new() { pick } });
+        Dump(cov); AssertGeometryValid(cov);
+        Assert.Single(cov.Elements, e => e.Role == "Telhas");
+        Assert.Equal($"TELHAS-{p.Id}", cov.Elements.Single(e => e.Role == "Telhas").Key);
+
+        var eave = m.Edges.First(e => e.Type == EdgeType.Beiral);
+        var mid = (eave.A + eave.B) * 0.5;
+        var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat, new ToolInput { Points = new() { mid } });
+        Dump(dr); AssertGeometryValid(dr);
+        var gut = dr.Elements.Where(e => e.Role == "Calha").ToList();
+        Assert.Single(gut);
+        Assert.InRange(gut[0].LengthM, eave.Length - 0.01, eave.Length + 0.01);
+        var all = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
+        Assert.True(all.Elements.Where(e => e.Role == "Calha").Sum(e => e.LengthM) > gut[0].LengthM * 2);
     }
 
     [Fact]
-    public void Native_tools_are_not_duplicated()
+    public void New_selection_takes_waters_and_edges_from_older_lots()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Hip());
+        var t = new CoverTemplate();
+        var sloped = m.Planes.Where(p => !p.IsFlat).ToList();
+        var one = new List<Vec3> { RoofixEngine.PointOn(sloped[0]) };
+        // lote antigo com todas as águas; o novo pega uma → o antigo fica com as outras
+        var (changed, empty, rest) = RoofixEngine.Remaining(Tools.Cobertura, m, t, new List<Vec3>(), one, t);
+        Assert.True(changed); Assert.False(empty);
+        Assert.Equal(sloped.Count - 1, rest.Count);
+        var restPlanes = Roofix.Core.Covering.CoveringGenerator.SelectedPlanes(m, rest).Select(p => p.Id).ToList();
+        Assert.DoesNotContain(sloped[0].Id, restPlanes);
+        Assert.Equal(sloped.Count - 1, restPlanes.Distinct().Count());
+        // novo lote com tudo: o antigo some
+        var all = RoofixEngine.Remaining(Tools.Cobertura, m, t, one, new List<Vec3>(), t);
+        Assert.True(all.Empty);
+        // seleções disjuntas não mexem no antigo
+        var other = new List<Vec3> { RoofixEngine.PointOn(sloped[1]) };
+        Assert.False(RoofixEngine.Remaining(Tools.Cobertura, m, t, one, other, t).Changed);
+        // calhas por borda
+        var eaves = m.Edges.Where(e => e.Type == EdgeType.Beiral).ToList();
+        var e0 = new List<Vec3> { (eaves[0].A + eaves[0].B) * 0.5 };
+        var g = RoofixEngine.Remaining(Tools.Drenagem, m, t, new List<Vec3>(), e0, t);
+        Assert.True(g.Changed); Assert.Equal(eaves.Count - 1, g.Points.Count);
+    }
+
+    [Fact]
+    public void Texture_mode_paints_instead_of_modeling()
     {
         var m = RoofSamples.Analyze(RoofSamples.Gable());
         var t = new CoverTemplate();
+        t.Covering.Representation = TileRepresentation.Textura;
         var cov = RoofixEngine.Run(Tools.Cobertura, m, t, Cat);
-        Assert.DoesNotContain(cov.Elements, e => e.Category == Roofix.Core.Generation.Cat.Forro || e.Role == "Camada de telha");
+        Dump(cov);
+        Assert.DoesNotContain(cov.Elements, e => e.Role == "Telhas");
+        Assert.Equal(m.Planes.Count(p => !p.IsFlat), cov.Textures.Count);
+        Assert.All(cov.Textures, x => Assert.True(x.ModuleWidth > 0.05 && x.ModuleLength > 0.05));
+        Assert.Contains(cov.Items, i => i.Unit == "un" && i.Qty > 100);
+    }
+
+    [Fact]
+    public void Every_catalog_tile_and_gutter_has_valid_geometry()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        foreach (var tile in Cat.Tiles)
+        {
+            foreach (var d in Enum.GetValues<DetailLevel>())
+            {
+                var sec = Sections.TileSection(tile, 0, Math.Min(tile.UsefulWidthM * 2, 2), 0, d);
+                Assert.True(sec.Count >= 4, $"{tile.Name}: seção com {sec.Count} pontos");
+                Assert.True(Math.Abs(Poly2.SignedArea(sec)) > 1e-6, $"{tile.Name}: seção sem área");
+            }
+            var t = new CoverTemplate();
+            t.Covering.Tile = tile.Name; t.Ridge.Profile = RidgeChoice.Automatico;
+            var res = RoofixEngine.RunSet(m, t, Cat, new[] { Tools.Cobertura, Tools.Cumeeira });
+            foreach (var r in res)
+            {
+                Assert.DoesNotContain(r.Issues, i => i.Code == "FALHA_INTERNA");
+                AssertGeometryValid(r);
+            }
+        }
+        foreach (var g in Cat.Gutters)
+        {
+            var sec = Sections.GutterSection(g, DetailLevel.Normal);
+            Assert.True(Math.Abs(Poly2.SignedArea(sec)) > 1e-6, $"{g.Name}: seção sem área");
+            Assert.True(Drainage.Hydraulics.GutterCapacity(g, 0.5) > 50, $"{g.Name}: capacidade nula");
+            Assert.True(Sections.Developed(g) > g.WidthM, $"{g.Name}: desenvolvimento");
+            var t = new CoverTemplate();
+            t.Drainage.Gutter = g.Name;
+            var r = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
+            Assert.DoesNotContain(r.Issues, i => i.Code == "FALHA_INTERNA");
+            AssertGeometryValid(r);
+            Assert.Contains(r.Elements, e => e.Role == "Calha");
+        }
+    }
+
+    [Fact]
+    public void Results_round_trip_with_parts_and_layers()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var t = new CoverTemplate();
         var dr = RoofixEngine.Run(Tools.Drenagem, m, t, Cat);
-        Assert.DoesNotContain(dr.Elements, e => e.Role is "Calha" or "Testeira" or "Forro de beiral");
-        Assert.NotEmpty(dr.Gutters);
-        Assert.Contains(dr.Elements, e => e.Role == "Condutor");
-        var gc = RoofixEngine.Run(Tools.GuardaCorpo, m, t, Cat);
-        Assert.Empty(gc.Elements);
-        Assert.NotEmpty(gc.Railings);
+        var back = ResultStore.Deserialize(ResultStore.Serialize(dr));
+        Assert.Equal(dr.Elements.Count, back.Elements.Count);
+        // a cópia guardada no projeto é leve (sem a geometria das partes), mas mantém chaves, quantitativos e resumo
+        Assert.Equal(dr.Elements.Select(e => e.Key), back.Elements.Select(e => e.Key));
+        Assert.Equal(dr.Items.Count, back.Items.Count);
+        Assert.Equal(dr.Summary["Calhas"], back.Summary["Calhas"]);
+        var clone = ResultStore.Clone(dr.Elements.First(e => e.Role == "Calha"));
+        Assert.Equal(dr.Elements.First(e => e.Role == "Calha").GeometryHash(), clone.GeometryHash());
         var flat = RoofSamples.Analyze(RoofSamples.Flat());
         var green = RoofixEngine.Run(Tools.TelhadoVerde, flat, t, Cat);
         Assert.Empty(green.Elements);
@@ -154,42 +244,24 @@ public class ModulesTests
         var laje = RoofixEngine.Run(Tools.Laje, flat, t, Cat);
         Assert.DoesNotContain(laje.Elements, e => e.Category == Roofix.Core.Generation.Cat.Impermeabilizacao);
         Assert.NotEmpty(laje.Layers);
-        var back = ResultStore.Deserialize(ResultStore.Serialize(dr));
-        Assert.Equal(dr.Gutters.Count, back.Gutters.Count);
     }
 
     [Fact]
-    public void Pv_respects_orientation()
+    public void Section_advisor_indicates_and_applies_ideal_sections()
     {
-        // águas para -Y (sul do projeto) e +Y (norte). Norte verdadeiro = +Y; hemisfério sul → só a água norte.
-        var m = RoofSamples.Analyze(RoofSamples.Gable(L: 12, W: 10));
-        m.LatitudeDeg = -23; m.TrueNorthAngle = 0;
-        var r = EquipmentGenerator.Photovoltaic(m, new PvSettings { MaxAzimuthDeviation = 60 }, Cat);
-        Dump(r);
-        var planes = r.Elements.Select(e => e.PlaneId).Distinct().ToList();
-        Assert.Single(planes);
-        Assert.True(m.Plane(planes[0]).Downhill.Y > 0);
-        // girando o norte 180°, troca a água
-        m.TrueNorthAngle = Math.PI;
-        var r2 = EquipmentGenerator.Photovoltaic(m, new PvSettings { MaxAzimuthDeviation = 60 }, Cat);
-        Assert.True(m.Plane(r2.Elements[0].PlaneId).Downhill.Y < 0);
-        // módulos não se sobrepõem
-        var c = r.Elements.Select(e => e.Center).ToList();
-        for (int i = 0; i < c.Count; i++)
-            for (int j = i + 1; j < c.Count; j++)
-                Assert.True(c[i].DistanceTo(c[j]) > 0.9);
-    }
-
-    [Fact]
-    public void Spda_down_conductors_follow_level()
-    {
-        var m = RoofSamples.Analyze(RoofSamples.Gable(L: 30, W: 20));
-        var r1 = EquipmentGenerator.Spda(m, new SpdaSettings { Level = SpdaLevel.I });
-        var r4 = EquipmentGenerator.Spda(m, new SpdaSettings { Level = SpdaLevel.IV });
-        int d1 = r1.Elements.Count(e => e.Role == "Descida SPDA"), d4 = r4.Elements.Count(e => e.Role == "Descida SPDA");
-        _out.WriteLine($"descidas I={d1} IV={d4}");
-        Assert.True(d1 > d4);
-        Assert.True(d4 >= 5); // perímetro 100 m / 20
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        var t = new CoverTemplate();
+        t.Framing.Sections = SectionMode.Indicar;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ind = RoofixEngine.Run(Tools.Estrutura, m, t, Cat);
+        _out.WriteLine($"indicar: {sw.ElapsedMilliseconds} ms");
+        Dump(ind);
+        Assert.Contains(ind.Summary.Keys, k => k.StartsWith("Seção ideal"));
+        t.Framing.Sections = SectionMode.Aplicar;
+        var app = RoofixEngine.Run(Tools.Estrutura, m, t, Cat);
+        Dump(app);
+        Assert.DoesNotContain(app.Issues, i => i.Code == "VERIFICACAO");
+        Assert.All(app.Elements.Where(e => !double.IsNaN(e.Utilization) && e.Role is "Ripa" or "Caibro" or "Terça"), e => Assert.True(e.Utilization <= 1.0));
     }
 
     [Fact]
@@ -245,10 +317,11 @@ public class ModulesTests
         Assert.Equal(0.8, t.Covering.Overhang);
         Assert.Equal(SideFilter.Frente, t.Drainage.Sides);
 
-        var c2 = CommandParser.Parse("telha metálica trapezoidal inclinação 10% e SPDA nível II", Cat);
-        Assert.Contains("Covering.Tile=Metálica trapezoidal TP40 0,50mm", c2.Settings);
-        Assert.Contains("RoofGen.SlopePct=10", c2.Settings);
-        Assert.Contains("Spda.Level=II", c2.Settings);
+        var c2 = CommandParser.Parse("telha metálica trapezoidal e calha de platibanda com caimento 0,5%", Cat);
+        foreach (var u in c2.Understood) _out.WriteLine(u);
+        Assert.Contains("Covering.Tile=Metálica trapezoidal TP40 0,50 mm", c2.Settings);
+        Assert.Contains("Drainage.Gutter=Platibanda (caixa) galvanizada 30×20", c2.Settings);
+        Assert.Contains("Drainage.SlopePct=0.5", c2.Settings);
         Assert.DoesNotContain(c2.Settings, s => s.StartsWith("Framing.System"));
     }
 
@@ -302,7 +375,7 @@ public class ModulesTests
             {
                 var m = RoofSamples.Analyze(s);
                 var ids = RoofixEngine.DefaultSet(m);
-                ids.AddRange(new[] { Tools.Spda, Tools.LinhaDeVida, Tools.GuardaCorpo, Tools.Fotovoltaico, Tools.Lanternim });
+                ids.Add(Tools.Lanternim);
                 var res = RoofixEngine.RunSet(m, p.Clone(), Cat, ids);
                 foreach (var r in res)
                 {

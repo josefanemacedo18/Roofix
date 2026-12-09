@@ -83,16 +83,10 @@ public static class Validator
         if (sloped && !tools.Contains("Cobertura")) issues.Add(Issue.Warn("VAL_SEM_TELHAMENTO", "Telhamento (telhas, cumeeiras, camadas) não gerado."));
         if (m.EdgesOf(EdgeType.Beiral).Any() && !tools.Contains("Drenagem")) issues.Add(Issue.Warn("VAL_SEM_CALHAS", "Há beirais e nenhuma drenagem gerada (calhas/rufos)."));
         if (m.Planes.Any(p => p.IsFlat) && !tools.Contains("Laje")) issues.Add(Issue.Warn("VAL_SEM_IMPERM", "Laje plana sem impermeabilização/caimento gerados."));
-        if (m.MaxZ - m.GroundElevation > 2.0 && !tools.Overlaps(new[] { "Linha de vida", "Pontos de ancoragem", "Guarda-corpo" }))
-            issues.Add(Issue.Warn("VAL_NR35", "Cobertura acima de 2 m sem linha de vida, ancoragens ou guarda-corpo (NR-35).", "Use Segurança › Linha de vida."));
         if (sloped && !tools.Contains("Ventilação"))
             issues.Add(Issue.Info("VAL_VENTILACAO", "Ático sem ventilação dimensionada.", "Use Cobertura › Ventilação."));
         // 4. conflitos simples
         var openings = results.SelectMany(r => r.Openings).ToList();
-        foreach (var pv in all.Where(e => e.Role == "Módulo fotovoltaico"))
-            foreach (var o in openings)
-                if (o.PlanPolygon.Count >= 3 && Poly2.Contains(o.PlanPolygon, pv.Center.XY))
-                { issues.Add(new Issue(IssueLevel.Erro, "VAL_PV_ABERTURA", $"Módulo {pv.Mark} sobre abertura {o.Key}.", "Regenere o fotovoltaico.") { ElementKeys = { pv.Key } }); break; }
         var downs = all.Where(e => e.Role == "Condutor").ToList();
         foreach (var d in downs)
             foreach (var o in openings)
@@ -169,12 +163,9 @@ public static class Validator
         }
         if (m.Planes.Any(p => p.IsFlat)) A("Laje com caimento, ralos e impermeabilização", tools.Contains("Laje"));
         A("Sem erros pendentes nas ferramentas", errors == 0, errors > 0 ? $"{errors} erro(s)" : null);
-        A("Segurança (linha de vida/ancoragens/guarda-corpo)", tools.Overlaps(new[] { "Linha de vida", "Pontos de ancoragem", "Guarda-corpo" }));
-        A("Acesso à cobertura (escada/alçapão)", tools.Overlaps(new[] { "Escada marinheiro", "Alçapão" }));
         var wt = (workType ?? "").ToLowerInvariant();
         if (wt.Contains("indust") || wt.Contains("galp") || wt.Contains("comerc"))
         {
-            A("SPDA (captação e descidas)", tools.Contains("SPDA"));
             A("Contraventamento", roles.Contains(Role.Contraventamento));
             A("Iluminação/ventilação zenital", (tools.Contains("Lanternim") || m.Openings.Count > 0));
             Mn("Verificação de vento (NBR 6123) com projetista", "Informe a sucção em Estrutura › Cargas.");

@@ -82,14 +82,21 @@ public static class CommandParser
         string tile = null;
         if (Has(t, "romana")) tile = "Cerâmica Romana";
         else if (Has(t, "portuguesa")) tile = "Cerâmica Portuguesa";
-        else if (Has(t, "francesa")) tile = "Cerâmica Francesa";
-        else if (Has(t, "colonial")) tile = "Cerâmica Colonial";
+        else if (Has(t, "francesa", "marselha")) tile = "Cerâmica Francesa (Marselha)";
+        else if (Has(t, "colonial", "capa e canal")) tile = "Cerâmica Colonial (capa e canal)";
+        else if (Has(t, "telha plan", " plan ")) tile = "Cerâmica Plan";
+        else if (Has(t, "americana")) tile = "Cerâmica Americana";
         else if (Has(t, "ceramica")) tile = "Cerâmica Romana";
-        else if (Has(t, "telha de concreto", "concreto")) tile = "Concreto";
-        else if (Has(t, "fibrocimento", "eternit", "brasilit")) tile = Has(t, "8mm", "8 mm") ? "Fibrocimento ondulada 8mm 3,66x1,10" : "Fibrocimento ondulada 6mm 2,44x1,10";
-        else if (Has(t, "sanduiche", "termoacustica")) tile = "Telha sanduíche PIR 30mm";
-        else if (Has(t, "trapezoidal", "telha metalica", "tp40", "zinco")) tile = "Metálica trapezoidal TP40 0,50mm";
-        else if (Has(t, "policarbonato")) tile = "Policarbonato alveolar 10mm";
+        else if (Has(t, "telha de concreto", "concreto")) tile = Has(t, "plana") ? "Concreto plana" : "Concreto duplo S";
+        else if (Has(t, "fibrocimento", "eternit", "brasilit")) tile = Has(t, "8mm", "8 mm") ? "Fibrocimento ondulada 8 mm 3,66×1,10" : "Fibrocimento ondulada 6 mm 2,44×1,10";
+        else if (Has(t, "sanduiche", "termoacustica")) tile = Has(t, "pu", "poliuretano") ? "Sanduíche trapezoidal PU 30 mm" : "Sanduíche trapezoidal EPS 30 mm";
+        else if (Has(t, "tp25")) tile = "Metálica trapezoidal TP25 0,43 mm";
+        else if (Has(t, "metalica ondulada", "zinco ondulad")) tile = "Metálica ondulada 0,43 mm";
+        else if (Has(t, "trapezoidal", "telha metalica", "tp40", "zinco")) tile = "Metálica trapezoidal TP40 0,50 mm";
+        else if (Has(t, "upvc", "pvc")) tile = Has(t, "colonial") ? "Termoacústica UPVC colonial" : "Termoacústica UPVC trapezoidal";
+        else if (Has(t, "fibra de vidro", "prfv", "translucida")) tile = "Fibra de vidro ondulada (PRFV)";
+        else if (Has(t, "polialuminio", "tetra pak", "reciclada")) tile = "Polialumínio ondulada";
+        else if (Has(t, "policarbonato")) tile = Has(t, "compacto", "ondulad") ? "Policarbonato compacto ondulado" : "Policarbonato alveolar 10 mm";
         else if (Has(t, "shingle")) tile = "Shingle";
         if (tile != null && (cat == null || cat.Tiles.Any(x => x.Name == tile))) S("Covering.Tile", tile, $"telha {tile}");
 
@@ -100,16 +107,9 @@ public static class CommandParser
             var m = Regex.Match(t, @"(inclinacao|caimento|declividade)[^0-9]{0,25}?(\d+(?:[.,]\d+)?)\s*(graus|°)");
             var pct = m.Success ? Math.Tan(double.Parse(m.Groups[2].Value.Replace(',', '.'), CultureInfo.InvariantCulture) * Math.PI / 180) * 100 : slope.Value;
             if (Has(t, "calha")) S("Drainage.SlopePct", Inv(pct), $"caimento da calha {pct:0.##}%");
-            else S("RoofGen.SlopePct", Inv(pct), $"inclinação {pct:0.#}%");
         }
         var ov = Number(t, "beira[il]s?", @"(m|cm)?");
         if (ov is >= 0 and < 3) S("Framing.Overhang", Inv(ov.Value), $"beiral {ov:0.##} m");
-        if (Has(t, "uma agua", "meia agua")) S("RoofGen.Shape", "UmaAgua", "telhado uma água");
-        else if (Has(t, "duas aguas")) S("RoofGen.Shape", "DuasAguas", "telhado duas águas");
-        else if (Has(t, "quatro aguas", "4 aguas")) S("RoofGen.Shape", "QuatroAguas", "telhado quatro águas");
-        else if (Has(t, "mansarda")) S("RoofGen.Shape", "Mansarda", "mansarda");
-        else if (Has(t, "shed", "dente de serra")) S("RoofGen.Shape", "Shed", "shed");
-        else if (Has(t, "curvo", "arco", "abobada")) S("RoofGen.Shape", "Curvo", "telhado curvo");
 
         // calhas / lados
         var sides = new List<string>();
@@ -122,35 +122,33 @@ public static class CommandParser
             T(Engine.Tools.Drenagem);
             if (sides.Count > 0 && Has(t, "so ", "somente", "apenas", "na ", "nos ", "no "))
                 S("Drainage.Sides", string.Join("|", sides), "calhas em: " + string.Join(", ", sides));
-            if (Has(t, "pvc")) S("Drainage.Gutter", "Calha PVC 125mm", "calha de PVC");
-            if (Has(t, "semicircular")) S("Drainage.Gutter", "Calha semicircular galvanizada 15cm", "calha semicircular");
-            if (Has(t, "calha caixa", "platibanda")) S("Drainage.Gutter", "Calha caixa (platibanda) 30x20", "calha caixa");
+            string gut = null;
+            if (Has(t, "calha caixa", "platibanda")) gut = Has(t, "40") ? "Platibanda (caixa) galvanizada 40×25" : "Platibanda (caixa) galvanizada 30×20";
+            else if (Has(t, "concreto", "alvenaria")) gut = "Concreto/alvenaria impermeabilizada 30×20";
+            else if (Has(t, "moldura", "americana")) gut = "Moldura (americana) alumínio branca 13 cm";
+            else if (Has(t, "trapezoidal")) gut = Has(t, "pvc") ? "Trapezoidal PVC 120 mm" : "Trapezoidal galvanizada 20×12";
+            else if (Has(t, "semicircular", "meia cana", "meia-cana", "redonda")) gut = Has(t, "pvc") ? "Meia-cana PVC 125 mm" : Has(t, "cobre") ? "Meia-cana cobre 15 cm" : "Meia-cana galvanizada 15 cm";
+            else if (Has(t, "pvc")) gut = "Meia-cana PVC 125 mm";
+            else if (Has(t, "aluminio")) gut = "Retangular alumínio 15×10";
+            else if (Has(t, "retangular", "quadrada")) gut = Has(t, "quadrada") ? "Quadrada galvanizada 12×12" : "Retangular galvanizada 15×10";
+            if (gut != null && (cat == null || cat.Gutters.Any(x => x.Name == gut))) S("Drainage.Gutter", gut, $"calha {gut}");
         }
         var rain = Number(t, @"(chuva|intensidade)", @"(mm/h)?");
         if (rain is >= 50 and <= 400) { S("Drainage.RainIntensity", Inv(rain.Value), $"chuva {rain:0} mm/h"); S("FlatRoof.RainIntensity", Inv(rain.Value), ""); c.Understood.RemoveAt(c.Understood.Count - 1); }
         if (Has(t, "la de vidro")) S("Covering.Insulation", "Lã de vidro 50mm", "isolante lã de vidro");
         if (Has(t, "la de rocha")) S("Covering.Insulation", "Lã de rocha 50mm", "isolante lã de rocha");
-        var spdaLevel = Regex.Match(t, @"(spda|para-?raios?)[^ivx]{0,20}nivel\s*(iv|iii|ii|i)\b");
-        if (spdaLevel.Success) S("Spda.Level", spdaLevel.Groups[2].Value.ToUpperInvariant(), $"SPDA nível {spdaLevel.Groups[2].Value.ToUpperInvariant()}");
 
         // ferramentas
         if (Has(t, "estrutura", "madeiramento", "tesoura", "trelica", "tercas")) T(Engine.Tools.Estrutura);
-        if (Has(t, "telhamento", "telhas", "telha ", "cumeeira", "manta")) T(Engine.Tools.Cobertura);
+        if (Has(t, "telhamento", "telhas", "telha ", "manta")) T(Engine.Tools.Cobertura);
+        if (Has(t, "cumeeira", "espigao")) T(Engine.Tools.Cumeeira);
         if (Has(t, "rufo", "condutor", "drenagem", "calha")) T(Engine.Tools.Drenagem);
         if (Has(t, "impermeabiliza", "laje")) T(Engine.Tools.Laje);
         if (Has(t, "platibanda")) T(Engine.Tools.Platibanda);
         if (Has(t, "lanternim")) T(Engine.Tools.Lanternim);
         if (Has(t, "ventilacao", "ventilar")) T(Engine.Tools.Ventilacao);
-        if (Has(t, "linha de vida")) T(Engine.Tools.LinhaDeVida);
-        if (Has(t, "guarda-corpo", "guarda corpo")) T(Engine.Tools.GuardaCorpo);
-        if (Has(t, "solar", "fotovoltaic", "placas", "paineis", "modulos")) T(Engine.Tools.Fotovoltaico);
-        if (Has(t, "spda", "para-raio", "pararaio", "para raio")) T(Engine.Tools.Spda);
         if (Has(t, "telhado verde", "jardim", "vegetacao")) T(Engine.Tools.TelhadoVerde);
         if (Has(t, "invertida")) T(Engine.Tools.Invertida);
-        // ferramentas que pedem pontos
-        if (Has(t, "escada")) T(Engine.Tools.Escada);
-        if (Has(t, "alcapao")) T(Engine.Tools.Alcapao);
-        if (Has(t, "caixa d'agua", "caixa dagua", "reservatorio")) T(Engine.Tools.CaixaDagua);
 
         foreach (var p in Presets.BuiltIn())
             if (t.Contains(Norm(p.Name))) { c.Preset = p.Name; c.Understood.Add($"modelo {p.Name}"); }

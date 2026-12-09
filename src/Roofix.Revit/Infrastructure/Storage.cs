@@ -19,11 +19,13 @@ public sealed class LotRecord
     /// <summary>Pontos indicados (m), quando a ferramenta pede pontos.</summary>
     public List<double[]> Points { get; set; } = new();
     public double BaseZ { get; set; } = double.NaN;
-    /// <summary>Chave do elemento → UniqueId do DirectShape.</summary>
+    /// <summary>Chave do elemento → UniqueId do DirectShape ou da instância de família.</summary>
     public Dictionary<string, string> Elements { get; set; } = new();
     /// <summary>Chave → UniqueId de elementos nativos (paredes, aberturas, telhados).</summary>
     public Dictionary<string, string> Natives { get; set; } = new();
     public Dictionary<string, string> Summary { get; set; } = new();
+    /// <summary>Faces do telhado pintadas pelo modo textura: ponto e normal (m) de cada uma, para despintar ao regenerar.</summary>
+    public List<double[]> Painted { get; set; } = new();
     public int Errors { get; set; }
     public int Warnings { get; set; }
     /// <summary>Resultado compacto (quantitativos, dados das peças) em JSON.</summary>

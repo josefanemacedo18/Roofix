@@ -21,12 +21,16 @@ public sealed class ShapeFactory
         _minEdgeFt = Math.Max(doc.Application.ShortCurveTolerance * 1.5, Conv.ToFt(0.0009));
     }
 
-    public ElementId Material(string name) => Materials.Get(_doc, name, _materials);
+    public ElementId Material(string name, string color = null) => Materials.Get(_doc, name, _materials, color);
+
+    /// <summary>Material único quando a geometria vai para uma família (o material entra pelo parâmetro da família).</summary>
+    public bool ForFamily { get; set; }
 
     /// <summary>Cria os sólidos do elemento. Em caso de falha tenta uma versão simplificada (sem cortes / caixa envolvente).</summary>
     public IList<GeometryObject> Build(GenElement e)
     {
-        var opts = new SolidOptions(Material(e.MaterialName), ElementId.InvalidElementId);
+        if (e.Kind == ShapeKind.Composite) return Composite(e);
+        var opts = new SolidOptions(ForFamily ? ElementId.InvalidElementId : Material(e.MaterialName, e.Color), ElementId.InvalidElementId);
         try
         {
             var s = BuildSolid(e, opts, withCuts: true);
@@ -50,6 +54,76 @@ public sealed class ShapeFactory
     }
 
     static bool Valid(Solid s) => s != null && s.Volume > 1e-9 && s.Faces.Size > 0;
+
+    // ------------------------------------------------------------------ composto (telhas por água, calha, cumeeira…)
+    /// <summary>
+    /// Um sólido por parte (cada uma com seu material). Partes com recorte são intersectadas com o prisma do polígono da água
+    /// e têm as aberturas subtraídas. Uma parte que falhar é simplificada ou omitida sem derrubar o conjunto.
+    /// </summary>
+    IList<GeometryObject> Composite(GenElement e)
+    {
+        var list = new List<GeometryObject>();
+        if (e.Parts == null) return null;
+        int failed = 0;
+        foreach (var part in e.Parts)
+        {
+            if (part == null || part.Kind == ShapeKind.Composite) continue;
+            var mat = ForFamily ? ElementId.InvalidElementId : Material(part.MaterialName ?? e.MaterialName, part.Color ?? e.Color);
+            var opts = new SolidOptions(mat, ElementId.InvalidElementId);
+            Solid s = null;
+            try { s = BuildSolid(part, opts, withCuts: true); } catch { }
+            if (!Valid(s)) { try { s = BuildSolid(part, opts, withCuts: false); if (Valid(s)) Simplified++; } catch { s = null; } }
+            if (!Valid(s)) { failed++; continue; }
+            if (part.ClipPolygon != null && part.ClipPolygon.Count >= 3)
+            {
+                var clipped = Clip(s, part, opts);
+                if (clipped == null) { failed++; continue; }
+                s = clipped;
+            }
+            list.Add(s);
+        }
+        if (failed > 0) Simplified += failed;
+        if (list.Count == 0) { Failed++; return null; }
+        return list;
+    }
+
+    Solid Clip(Solid s, GenElement part, SolidOptions o)
+    {
+        var n = part.ClipNormal.IsZero() ? Core.Analysis.RoofAnalyzer.NewellNormal(part.ClipPolygon).Normalize() : part.ClipNormal.Normalize();
+        var depth = Math.Max(part.ClipDepth, 0.05);
+        try
+        {
+            var prism = Prism(part.ClipPolygon, n, depth, o);
+            if (prism != null)
+            {
+                var r = BooleanOperationsUtils.ExecuteBooleanOperation(s, prism, BooleanOperationsType.Intersect);
+                if (Valid(r)) s = r; else return null; // a fiada inteira está fora da água
+            }
+        }
+        catch { /* sem recorte: mantém a fiada retangular */ }
+        foreach (var h in part.ClipHoles ?? new())
+        {
+            if (h == null || h.Count < 3) continue;
+            try
+            {
+                var hp = Prism(h, n, depth + 0.1, o);
+                if (hp == null) continue;
+                var r = BooleanOperationsUtils.ExecuteBooleanOperation(s, hp, BooleanOperationsType.Difference);
+                if (Valid(r)) s = r;
+            }
+            catch { }
+        }
+        return s;
+    }
+
+    /// <summary>Prisma do polígono ao longo da normal, de −depth a +depth.</summary>
+    Solid Prism(List<Vec3> poly, Vec3 n, double depth, SolidOptions o)
+    {
+        var origin = poly[0];
+        var pts = Clean(poly.Select(p => Conv.P(p - n * ((p - origin).Dot(n) + depth))).ToList());
+        if (pts.Count < 3) return null;
+        return GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { Loop(pts) }, Conv.D(n), Conv.ToFt(depth * 2), o);
+    }
 
     Solid BuildSolid(GenElement e, SolidOptions o, bool withCuts) => e.Kind switch
     {

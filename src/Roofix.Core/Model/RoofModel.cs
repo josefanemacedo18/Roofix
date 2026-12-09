@@ -21,7 +21,7 @@ public sealed class Issue
     public Issue(IssueLevel level, string code, string message, string suggestion = null, string fix = null)
     { Level = level; Code = code; Message = message; Suggestion = suggestion; FixAction = fix; }
 
-    public static Issue Info(string code, string msg, string sug = null) => new(IssueLevel.Info, code, msg, sug);
+    public static Issue Info(string code, string msg, string sug = null, string fix = null) => new(IssueLevel.Info, code, msg, sug, fix);
     public static Issue Warn(string code, string msg, string sug = null, string fix = null) => new(IssueLevel.Atencao, code, msg, sug, fix);
     public static Issue Error(string code, string msg, string sug = null, string fix = null) => new(IssueLevel.Erro, code, msg, sug, fix);
 
