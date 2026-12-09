@@ -22,6 +22,8 @@ public sealed class FieldAttribute : Attribute
 
 public enum StructuralSystem { Madeira, AcoLeve, AcoLaminado, Misto }
 public enum TrussType { Howe, Pratt, Fink, Warren, Pendural }
+/// <summary>Como as terças são apoiadas.</summary>
+public enum SupportMode { Tesouras, PontaletesSobreLaje, Paredes }
 public enum WoodConnection { ChapaDentada, Parafusos, Pregos }
 public enum ProtectionType { Nenhuma, TratamentoAutoclave, Pintura, Galvanizacao }
 public enum SagRodMode { Automatico, Sempre, Nunca }
@@ -76,7 +78,9 @@ public sealed class FramingSettings : ToolSettings
     [Field("Utilização alvo", "Sistema", "Folga desejada na seção ideal (1,00 = no limite).", Min = 0.5, Max = 1, Order = 7, Advanced = true)]
     public double TargetUtilization { get; set; } = 0.90;
 
-    [Field("Gerar tesouras/treliças", "Tesouras", "Desligado: terças apoiadas diretamente em paredes/oitões.", Order = 10)]
+    [Field("Apoio das terças", "Tesouras", "Tesouras: tesouras inteiras na zona da cumeeira e meias-tesouras nos espigões. Pontaletes sobre laje: terças sobre pontaletes apoiados na laje (comum em casas com laje). Paredes: terças apoiadas direto em paredes/oitões.", Order = 9)]
+    public SupportMode Support { get; set; } = SupportMode.Tesouras;
+    /// <summary>Compatibilidade: false equivale a "Paredes".</summary>
     public bool UseTrusses { get; set; } = true;
     [Field("Tipo de tesoura", "Tesouras", "Howe/Pratt para vãos médios e grandes; Pendural e Fink para vãos curtos.", Order = 11)]
     public TrussType TrussType { get; set; } = TrussType.Howe;
@@ -94,6 +98,17 @@ public sealed class FramingSettings : ToolSettings
     public string WebProfile { get; set; } = "Viga 6x12";
     [Field("Altura mínima de tesoura", "Tesouras", "Tesouras mais baixas que isso não são geradas.", Unit = "m", Min = 0.1, Max = 3, Order = 18, Advanced = true)]
     public double MinTrussHeight { get; set; } = 0.30;
+
+    [Field("Perfil dos pontaletes", "Pontaletes", "Peças verticais que levam a carga das terças até a laje.", Choices = "profiles", Order = 19)]
+    public string PostProfile { get; set; } = "Pontalete 7,5x7,5";
+    [Field("Espaçamento dos pontaletes", "Pontaletes", "Distância máxima entre pontaletes ao longo da terça (vão da terça).", Unit = "m", Min = 0.5, Max = 4, Order = 19)]
+    public double PostSpacing { get; set; } = 2.0;
+    [Field("Altura da terça sobre a laje no beiral", "Pontaletes", "Folga entre a laje e a face inferior da terça da linha das paredes (calço/pontalete curto).", Unit = "m", Min = 0.02, Max = 1.5, Order = 19)]
+    public double PostMinHeight { get; set; } = 0.25;
+    [Field("Cota da laje", "Pontaletes", "Cota absoluta da face superior da laje. Vazio = calculada pela altura da terça no beiral.", Unit = "m", Order = 19, Advanced = true)]
+    public double SlabElevation { get; set; } = double.NaN;
+    [Field("Mãos-francesas", "Pontaletes", "Escoras inclinadas entre pontalete e terça quando o pontalete passa de 1,2 m.", Order = 19)]
+    public bool KneeBraces { get; set; } = true;
 
     [Field("Gerar terças", "Terças", "Peças paralelas ao beiral que apoiam caibros ou telhas.", Order = 20)]
     public bool PurlinsEnabled { get; set; } = true;
@@ -115,6 +130,11 @@ public sealed class FramingSettings : ToolSettings
     public string RidgeProfile { get; set; } = "Viga 6x16";
     [Field("Perfil de espigão/rincão", "Terças", "Peças nas arestas inclinadas.", Choices = "profiles", Order = 29)]
     public string HipValleyProfile { get; set; } = "Viga 6x16";
+
+    [Field("Testeira", "Caibros e ripas", "Tábua pregada na ponta dos caibros no beiral e nas empenas (acabamento do beiral).", Order = 36)]
+    public bool Fascia { get; set; } = true;
+    [Field("Perfil da testeira", "Caibros e ripas", "Tábua da testeira.", Choices = "profiles", Order = 37)]
+    public string FasciaProfile { get; set; } = "Tábua 2,5x15";
 
     [Field("Gerar caibros", "Caibros e ripas", "Peças no sentido da inclinação, sobre as terças.", Order = 30)]
     public bool RaftersEnabled { get; set; } = true;

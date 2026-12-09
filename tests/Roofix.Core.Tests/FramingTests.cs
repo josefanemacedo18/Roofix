@@ -22,6 +22,46 @@ public class FramingTests
     }
 
     [Fact]
+    public void Howe_truss_has_tension_posts_and_compression_struts()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Gable());
+        foreach (var tt in new[] { TrussType.Howe, TrussType.Pratt })
+        {
+            var r = Run(m, new FramingSettings { TrussType = tt, Sections = SectionMode.Manual });
+            var t = r.Trusses[1];
+            _out.WriteLine($"{tt}: montantes {string.Join(" ", t.Bars.Where(b => b.Role == Role.Montante).Select(b => b.N.ToString("0.0")))}");
+            _out.WriteLine($"{tt}: diagonais {string.Join(" ", t.Bars.Where(b => b.Role == Role.Diagonal).Select(b => b.N.ToString("0.0")))}");
+            if (tt == TrussType.Howe)
+            {
+                Assert.All(t.Bars.Where(b => b.Role == Role.Diagonal), b => Assert.True(b.N <= 0.05, $"escora tracionada {b.N}"));
+                Assert.All(t.Bars.Where(b => b.Role == Role.Montante && Math.Abs(b.N) > 0.05), b => Assert.True(b.N > 0, $"pendural comprimido {b.N}"));
+            }
+        }
+    }
+
+    [Fact]
+    public void Hip_roof_uses_half_trusses_and_nodes_under_purlins()
+    {
+        var m = RoofSamples.Analyze(RoofSamples.Hip());
+        var r = Run(m, new FramingSettings { Sections = SectionMode.Manual });
+        Assert.All(r.Trusses, t => Assert.True(t.Stable));
+        var full = r.Trusses.Where(t => t.Kind == "Tesoura").ToList();
+        Assert.True(full.Count >= 2);
+        // tesouras inteiras só na zona da cumeeira (x de 4 a 6 no exemplo)
+        Assert.All(full, t => Assert.InRange(t.Station, 3.99, 6.01));
+        Assert.Equal(2, r.Trusses.Count(t => t.Kind == "Meia-tesoura central"));
+        Assert.Contains(r.Trusses, t => t.Kind == "Meia-tesoura");
+        // toda terça lateral cruza as tesouras em nós do banzo superior
+        var purl = r.Elements.Where(e => e.Role == Role.Terca && Math.Abs(e.Direction.X) > 0.99).ToList();
+        foreach (var t in full)
+        {
+            var topNodes = t.Bars.Where(b => b.Role == Role.BanzoSuperior).SelectMany(b => new[] { t.Nodes[b.I], t.Nodes[b.J] }).ToList();
+            foreach (var p in purl.Where(p => Math.Min(p.Start.X, p.End.X) < t.Station && Math.Max(p.Start.X, p.End.X) > t.Station))
+                Assert.Contains(topNodes, n => Math.Abs(n.World.Y - p.Start.Y) < 0.08); // a terça da linha da parede fica sobre o apoio (deslocada pela inclinação)
+        }
+    }
+
+    [Fact]
     public void Gable_wood_generates_all_layers()
     {
         var m = RoofSamples.Analyze(RoofSamples.Gable());

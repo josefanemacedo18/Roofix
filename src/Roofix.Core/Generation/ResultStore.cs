@@ -29,7 +29,7 @@ public static class ResultStore
                 LengthM = e.LengthM, MassKg = e.MassKg, VolumeM3 = e.VolumeM3, AreaM2 = e.AreaM2, PlaneId = e.PlaneId, Group = e.Group,
                 Utilization = e.Utilization, Stage = e.Stage, Color = e.Color, Items = e.Items, Data = e.Data
             });
-        c.Items.AddRange(r.Items); c.Issues.AddRange(r.Issues); c.Trusses.AddRange(r.Trusses.Select(t => { var x = new TrussInfo { Index = t.Index, TypeMark = t.TypeMark, Station = t.Station, Span = t.Span, Height = t.Height, MassKg = t.MassKg, Stable = t.Stable }; return x; }));
+        c.Items.AddRange(r.Items); c.Issues.AddRange(r.Issues); c.Trusses.AddRange(r.Trusses.Select(t => { var x = new TrussInfo { Index = t.Index, TypeMark = t.TypeMark, Station = t.Station, Span = t.Span, Height = t.Height, MassKg = t.MassKg, Stable = t.Stable, Kind = t.Kind, Normal = t.Normal }; return x; }));
         c.Openings.AddRange(r.Openings); c.PlaneOpenings.AddRange(r.PlaneOpenings);
         c.Layers.AddRange(r.Layers); c.Textures.AddRange(r.Textures);
         foreach (var kv in r.Summary) c.Summary[kv.Key] = kv.Value;

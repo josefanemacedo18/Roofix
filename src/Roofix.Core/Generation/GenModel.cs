@@ -3,7 +3,7 @@ using Roofix.Core.Model;
 
 namespace Roofix.Core.Generation;
 
-public enum ShapeKind { Member, Box, Cylinder, Slab, Lines, Composite }
+public enum ShapeKind { Member, Box, Cylinder, Slab, Lines, Composite, Loft, Sweep }
 
 /// <summary>Categoria BIM em que o elemento é criado no Revit.</summary>
 public static class Cat
@@ -28,15 +28,22 @@ public static class Role
     public const string Ripa = "Ripa", Caibro = "Caibro", Terca = "Terça", Frechal = "Frechal", Cumeeira = "Cumeeira",
         Espigao = "Espigão", Rincao = "Rincão", BanzoSuperior = "Banzo superior", BanzoInferior = "Banzo inferior",
         Montante = "Montante", Diagonal = "Diagonal", Contraventamento = "Contraventamento", Travamento = "Travamento longitudinal",
-        TiranteTerca = "Tirante de terça", Chevron = "Chevron (contorno de abertura)", ChapaNo = "Chapa de nó", PlacaBase = "Placa de base";
+        TiranteTerca = "Tirante de terça", Chevron = "Chevron (contorno de abertura)", ChapaNo = "Chapa de nó", PlacaBase = "Placa de base",
+        Pontalete = "Pontalete", MaoFrancesa = "Mão-francesa", Testeira = "Testeira", Estribo = "Estribo", Ferragem = "Ferragem";
+
+    /// <summary>Nome usual em madeira (perna, linha, pendural, escora).</summary>
+    public static string WoodName(string role) => role switch
+    {
+        BanzoSuperior => "Perna", BanzoInferior => "Linha", Montante => "Pendural", Diagonal => "Escora", _ => role
+    };
 
     public static int Stage(string role) => role switch
     {
-        PlacaBase or Frechal => 1,
-        BanzoSuperior or BanzoInferior or Montante or Diagonal or ChapaNo => 2,
+        PlacaBase or Frechal or Pontalete => 1,
+        BanzoSuperior or BanzoInferior or Montante or Diagonal or ChapaNo or Estribo or Ferragem => 2,
         Terca or Cumeeira or Espigao or Rincao or TiranteTerca => 3,
-        Contraventamento or Travamento => 4,
-        Caibro or Ripa or Chevron => 5,
+        Contraventamento or Travamento or MaoFrancesa => 4,
+        Caibro or Ripa or Chevron or Testeira => 5,
         _ => 6
     };
 
@@ -45,6 +52,7 @@ public static class Role
         Ripa => "RP", Caibro => "CB", Terca => "TR", Frechal => "FR", Cumeeira => "CM", Espigao => "ES", Rincao => "RC",
         BanzoSuperior => "BS", BanzoInferior => "BI", Montante => "MT", Diagonal => "DG", Contraventamento => "CV",
         Travamento => "TL", TiranteTerca => "TT", Chevron => "CH", ChapaNo => "CN", PlacaBase => "PB",
+        Pontalete => "PT", MaoFrancesa => "MF", Testeira => "TS", Estribo => "EB", Ferragem => "FG",
         _ => "PC"
     };
 
@@ -52,7 +60,8 @@ public static class Role
     {
         Ripa => "Ripa", Caibro or Chevron => "Caibro", Terca => "Terça", Frechal => "Frechal", Cumeeira => "Cumeeira estrutural",
         Espigao or Rincao => "Espigão/Rincão", BanzoSuperior or BanzoInferior or Montante or Diagonal => "Tesoura",
-        Contraventamento or Travamento => "Contraventamento", TiranteTerca => "Tirante de terça", _ => null
+        Contraventamento or Travamento or MaoFrancesa => "Contraventamento", TiranteTerca => "Tirante de terça",
+        Pontalete => "Terça", Testeira => "Caibro", _ => null
     };
 }
 
@@ -96,6 +105,10 @@ public sealed class GenElement
     public Vec3 End { get; set; }
     public Vec3 Up { get; set; }
     public List<CutPlane> Cuts { get; set; } = new();
+    /// <summary>Loft: seção na extremidade End (mesmo número de pontos que CustomProfile[0]).</summary>
+    public List<Vec2> ProfileEnd { get; set; }
+    /// <summary>Sweep: polilinha percorrida pelo perfil (Up orienta o perfil no início).</summary>
+    public List<Vec3> Path { get; set; }
 
     // Box (Center + eixos), Cylinder (Start/End + Radius), Slab (Polygon + Thickness ao longo de Normal)
     public Vec3 Center { get; set; }
@@ -156,6 +169,8 @@ public sealed class GenElement
         if (Polygon != null) foreach (var p in Polygon) sb.Append(V(p));
         foreach (var c in Cuts) sb.Append(V(c.Point)).Append(V(c.Normal));
         if (CustomProfile != null) foreach (var l in CustomProfile) foreach (var p in l) sb.Append(R(p.X)).Append(R(p.Y));
+        if (ProfileEnd != null) { sb.Append('E'); foreach (var p in ProfileEnd) sb.Append(R(p.X)).Append(R(p.Y)); }
+        if (Path != null) { sb.Append('W'); foreach (var p in Path) sb.Append(V(p)); }
         if (Lines != null) foreach (var l in Lines) sb.Append(V(l.A)).Append(V(l.B));
         if (ClipPolygon != null) { sb.Append('C'); foreach (var p in ClipPolygon) sb.Append(V(p)); sb.Append(V(ClipNormal)).Append(R(ClipDepth)); }
         if (ClipHoles != null) foreach (var h in ClipHoles) { sb.Append('H'); foreach (var p in h) sb.Append(V(p)); }
@@ -204,6 +219,10 @@ public sealed class TrussInfo
 {
     public int Index { get; set; }
     public string TypeMark { get; set; }
+    /// <summary>"Tesoura", "Meia-tesoura" (espigão) ou "Meia-tesoura central".</summary>
+    public string Kind { get; set; } = "Tesoura";
+    /// <summary>Normal (horizontal) do plano da tesoura.</summary>
+    public Vec3 Normal { get; set; }
     public double Station { get; set; }
     public double Span { get; set; }
     public double Height { get; set; }

@@ -33,7 +33,7 @@ public static class CatalogDefaults
             Rect("Sarrafo 2,5x7", 2.5, 7), Rect("Sarrafo 2,5x10", 2.5, 10),
             Rect("Viga 6x12", 6, 12), Rect("Viga 8x12", 8, 12), Rect("Viga 6x16", 6, 16), Rect("Viga 6x20", 6, 20),
             Rect("Viga 8x16", 8, 16), Rect("Viga 8x20", 8, 20), Rect("Viga 10x20", 10, 20), Rect("Viga 10x25", 10, 25),
-            Rect("Tábua 2,5x20", 2.5, 20), Rect("Tábua 2,5x30", 2.5, 30),
+            Rect("Tábua 2,5x15", 2.5, 15), Rect("Tábua 2,5x20", 2.5, 20), Rect("Tábua 2,5x30", 2.5, 30),
             // Aço laminado
             W("W150x13", 148, 100, 4.3, 4.9), W("W150x18", 153, 102, 5.8, 7.1), W("W200x15", 200, 100, 4.3, 5.2),
             W("W200x22,5", 206, 102, 6.2, 8.0), W("W250x25,3", 257, 102, 6.1, 8.4), W("W310x32,7", 313, 102, 6.6, 10.8),
